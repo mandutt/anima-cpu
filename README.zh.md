@@ -22,7 +22,7 @@
 **范围与注意**
 
 - 不包含模型和二进制文件；模型与 upstream 许可证保持不变。
-- 引擎补丁面向旧 `anima-lowmem` 基准，不是 upstream v1.5 的新分支。应用到 v1.5 前需要 rebase 并重新验证。WebUI 的 fast 模式流程已使用 upstream v1.5 的 `sd-cli`/`sd-server` 测试通过（包含小脸重绘）。
+- 参考补丁面向 `anima-lowmem` 基准 `8ce5f18` 开发，但也能干净地应用到 upstream v1.5（`anima-lowmem-8` / `9aeabbd`、ggml `5db9ef6`，并在本补丁之后应用 upstream `avx_vnni_ggml.patch`）。已测试该合并构建：常规 512x512 输出与 att32 逐位一致，`--fast`（832x1216，含小脸重绘）在 CLI 与 fork WebUI 中均可正常工作。`--no-mmap` 与 pageout 的组合尚未测试。
 - 下方的 upstream `install.sh` 与 v1.5 文档仍是安装正常 upstream 版本的正式步骤。
 
 **为什么利用 Intel SMT 和 AMX**

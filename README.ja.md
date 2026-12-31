@@ -22,7 +22,7 @@
 **範囲と注意**
 
 - モデルとバイナリは含みません。モデルと upstream のライセンスはそのままです。
-- エンジンパッチは古い `anima-lowmem` ベース向けで、upstream v1.5 の新しいブランチ向けではありません。v1.5 に適用する前に rebase と再検証が必要です。WebUI の fast モードの流れは upstream v1.5 の `sd-cli`/`sd-server` でテスト済みです（小さい顔の描き直しを含む）。
+- 参照パッチは `anima-lowmem` ベース `8ce5f18` 向けに開発しましたが、upstream v1.5（`anima-lowmem-8` / `9aeabbd`、ggml `5db9ef6`、本パッチの後に upstream `avx_vnni_ggml.patch` を適用）にもきれいに適用できます。そのマージビルドをテストしました：通常の 512x512 出力は att32 と bit-identical、`--fast`（832x1216、小さい顔の描き直しを含む）は CLI と本フォーク WebUI の両方で動作しました。`--no-mmap` と pageout の組み合わせは未検証です。
 - 以下の upstream `install.sh` と v1.5 ドキュメントは、通常の upstream リリースをインストールする正式な手順です。
 
 **Intel SMT と AMX を活用する理由**

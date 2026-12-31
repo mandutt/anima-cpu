@@ -47,6 +47,27 @@ output and no measurable speed loss. The original Q4+q4 baseline measured about
 1.43 GB peak RSS in the upstream engine; the remaining increase is the cost of
 the higher-precision default, not a leak.
 
+## Verified merge with upstream v1.5
+
+The att32 patches were developed against `anima-lowmem` at `8ce5f18`. They were
+also applied to upstream v1.5 source:
+
+- super: `anima-lowmem-8` at `9aeabbd`
+- ggml: `5db9ef6` + our `ggml-att32.patch` + upstream
+  `patches/avx_vnni_ggml.patch`
+- super patch: `stable-diffusion-att32.patch`
+
+Both patches applied cleanly; `sd-cli` and `sd-server` built (Release,
+`GGML_NATIVE=ON`, `GGML_LLAMAFILE=ON`, `GGML_OPENMP=ON`). Tests:
+- normal 512x512 1-step (Q8_0 DiT + q6_K text): output was **bit-identical
+  (MSE 0)** to the previous att32 build.
+- CLI `--fast`, 832x1216 4-step Q4+q4: rc=0, log `832x1216 fast`,
+  `upscale_latent completed in 4.13 s`, DGL 26.69 s.
+- fork WebUI with the merged `sd-server`: `fast_available=True`, text-encoder
+  selection worked, fast job produced a PNG with `upscale_latent` and face
+  detection (`face: confidence=1.000`, bbox), DGL 17.77 s.
+- `--no-mmap` with our pageout was not tested; use the default mmap mode.
+
 ## Engine changes (patches/independent)
 
 Our work started from the upstream fast engine and extends it:

@@ -41,7 +41,7 @@ Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default se
 **Scope and caveats**
 
 - No models or binaries are included; model and upstream licenses remain unchanged.
-- The engine patches target the older `anima-lowmem` base, not upstream v1.5's newer branches; rebase and re-verify before applying them to v1.5. The WebUI fast-mode flow was tested with the upstream v1.5 `sd-cli`/`sd-server` (including small-face refinement).
+- The reference patches were developed against `anima-lowmem` base `8ce5f18`. They also apply cleanly on upstream v1.5 (`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, plus upstream `avx_vnni_ggml.patch` applied after ours). A build of that merge was tested: normal 512x512 output was bit-identical to att32, and `--fast` (832x1216, including small-face refinement) worked in both CLI and the fork WebUI. `--no-mmap` with our pageout is not tested yet.
 - The upstream `install.sh` and v1.5 documentation below remain the authoritative instructions for installing the normal upstream release.
 
 ---

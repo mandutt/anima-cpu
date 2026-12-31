@@ -41,8 +41,12 @@ AVX-512 and AMX, built with GCC and CMake in Release mode.
 
 ## Compatibility note
 
-The patches were developed on commit `8ce5f18e5bd9` of `anima-lowmem`. Upstream
-v1.5 moved to newer branches (`anima-lowmem-8`); the patches may conflict with it.
-Rebase and re-verify before using them with v1.5. The fork's WebUI changes are
-independent of these engine patches and were tested with the upstream v1.5
-`--fast` flow (including small-face refinement).
+The patches were developed on commit `8ce5f18e5bd9` of `anima-lowmem`.
+They were also tested on upstream v1.5: `anima-lowmem-8` (`9aeabbd`) with ggml
+`5db9ef6`, applying `ggml-att32.patch` first and upstream
+`patches/avx_vnni_ggml.patch` after it, then `stable-diffusion-att32.patch`.
+Both patches applied cleanly and the merged `sd-cli`/`sd-server` built and ran:
+normal 512x512 output was bit-identical to att32 and `--fast` (832x1216,
+including small-face refinement) worked. `--no-mmap` with pageout is not tested
+yet; use the default mmap mode. The fork's WebUI changes are independent of
+these engine patches and were tested with the upstream v1.5 `--fast` flow.
