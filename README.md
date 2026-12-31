@@ -39,7 +39,7 @@ Upstream columns reproduce the measurements in the upstream README (Muse VM, sha
 | Setting | Upstream v1.2 (Muse) | Upstream v1.1 (Muse) | This fork (test VPS, Q8+q6) |
 |---|---:|---:|---:|
 | 512×512, 4 steps | 1 min 16 s (low free RAM: 1 min 32 s) | 1 min 31 s | **18.8–20.6 s** (2 runs) |
-| 832×1216, two stages (t2i) | 2 min 09 s to 2 min 19 s | 2 min 58 s to 3 min 15 s (busy: 5 min 10 s) | **28.7 s** |
+| 832×1216, two stages (t2i) | 2 min 09 s to 2 min 19 s | 2 min 58 s to 3 min 15 s (busy: 5 min 10 s) | **34.1 s** (3 runs: 28.3–37.7 s) |
 | 832×1216, two stages (character LoRA) | 3 min 05 s | 3 min 20 s | not measured |
 | 832×1216, two stages (SnapRef, cache hit) | 3 min 11 s (first: 3 min 45 s) | 3 min 47 s | **48.4 s** |
 | 512×512, character LoRA | not measured | 2 min 38 s (busy) | not measured |
@@ -49,12 +49,12 @@ Upstream columns reproduce the measurements in the upstream README (Muse VM, sha
 
 | Condition (832×1216) | Upstream Normal (Muse) | Upstream Fast (Muse) | Upstream Change | This fork Normal | This fork Fast | Fork Change |
 |---|---:|---:|---:|---:|---:|---:|
-| t2i | 127.6 s | 77.7 s | -39% | 28.7 s | 25.9 s | -10% |
+| t2i | 127.6 s | 77.7 s | -39% | **34.1 s** (3-run mean) | **19.5 s** (3-run mean) | **-43%** |
 | t2i, full body (one small face redrawn) | 114.5 s | 92.1 s | -20% | 37.6 s | 20.7 s | -45% |
 | Character LoRA | 126.6 s | 79.6 s | -37% | not measured | not measured | - |
 | SnapRef | 154.7 s | 95.8 s | -38% | 48.4 s | 23.0 s | -52% |
 
-SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Character LoRA timings were not measured because the test assets contain no character LoRA. Upstream v1.2/v1.1 and v1.5 figures are transcribed from the upstream README below.
+SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Fork t2i normal/fast timings are means of 3 interleaved runs (host load varies); other fork timings are one run each. Character LoRA timings were not measured because the test assets contain no character LoRA. Upstream v1.2/v1.1 and v1.5 figures are transcribed from the upstream README below.
 
 **What is here**
 
