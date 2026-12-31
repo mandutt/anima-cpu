@@ -66,11 +66,11 @@ Both patches applied cleanly; `sd-cli` and `sd-server` built (Release,
 - fork WebUI with the merged `sd-server`: `fast_available=True`, text-encoder
   selection worked, fast job produced a PNG with `upscale_latent` and face
   detection (`face: confidence=1.000`, bbox), DGL 17.77 s.
-- `--no-mmap` with pageout was tested at 512x512 1-step Q8 DiT + q6_K text:
-  output was bit-identical (MSE 0), peak RSS dropped **4039 -> 2314 MB**, but
-  sampling slowed from about **4.3 s to 5.5-7.3 s** because anonymous pages were
-  pushed to swap. Keep the default mmap mode for pageout; with `--no-mmap`, use
-  `SD_WQ_PAGEOUT=0` to avoid the slowdown.
+- Pageout now has a `/proc/self/maps` guard that only pages out file-backed
+  mappings, so `--no-mmap` automatically bypasses it. Tested at 512x512 1-step
+  Q8 DiT + q6_K text: `--no-mmap` keeps peak RSS about 4 GB and sampling about
+  4.3 s with bit-identical output (MSE 0); default `--mmap` with pageout stays at
+  about 2.7 GB peak RSS vs 4 GB off. `SD_WQ_PAGEOUT=0` disables pageout explicitly.
 
 ## Engine changes (patches/independent)
 
@@ -102,7 +102,8 @@ Our work started from the upstream fast engine and extends it:
   - WebUI with Q8 DiT + q6_K text: `sd-server` RSS **4486 -> 3733 MB (-753 MB)**;
     three generated jobs completed normally.
   - The same pageout is safe for the Q4 DiT path (Q4 + q4 text output was also
-    mse 0 with pageout on/off).
+    mse 0 with pageout on/off). A `/proc/self/maps` guard skips pageout for
+    anonymous weight memory, so `--no-mmap` automatically disables it.
 
 ## Precision observations
 

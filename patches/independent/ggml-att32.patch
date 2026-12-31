@@ -479,10 +479,10 @@ index 0000000..234dd3a
 +#endif
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
 new file mode 100644
-index 0000000..a93a795
+index 0000000..d971fa9
 --- /dev/null
 +++ b/src/ggml-cpu/fast/dit-block.cpp
-@@ -0,0 +1,2481 @@
+@@ -0,0 +1,2506 @@
 +// See dit-block.h. Compile with -ffp-contract=off (see kq-kernel.h).
 +
 +#include "dit-block.h"
@@ -518,6 +518,31 @@ index 0000000..a93a795
 +#include <thread>
 +#include <unordered_map>
 +#include <vector>
++
++#if defined(__linux__)
++static bool sd_wq_is_file_backed(const void * ptr) {
++    FILE * f = fopen("/proc/self/maps", "r");
++    if (!f) return false;
++    char line[1024];
++    const uintptr_t a = (uintptr_t) ptr;
++    bool file = false;
++    while (fgets(line, sizeof(line), f)) {
++        unsigned long long s = 0, e = 0;
++        char perms[8] = {};
++        if (sscanf(line, "%llx-%llx %7s", &s, &e, perms) < 2) continue;
++        if (a < s || a >= e) continue;
++        char * q = line;
++        for (int i = 0; i < 5 && q; ++i) {
++            q = strchr(q, ' ');
++            if (q) { while (*q == ' ') ++q; }
++        }
++        file = q && *q == '/';
++        break;
++    }
++    fclose(f);
++    return file;
++}
++#endif
 +#include <sys/syscall.h>
 +#include <sys/mman.h>
 +#include <sched.h>
@@ -1018,7 +1043,7 @@ index 0000000..a93a795
 +#if defined(__linux__)
 +    {
 +        const char * po = getenv("SD_WQ_PAGEOUT");
-+        if (!po || po[0] != '0') {
++        if ((!po || po[0] != '0') && sd_wq_is_file_backed(w->data)) {
 +            const uintptr_t pg = 4096;
 +            const uintptr_t a0 = ((uintptr_t) w->data) & ~(pg - 1);
 +            size_t len = ((uintptr_t) w->data + ggml_nbytes(w) - a0 + pg - 1) & ~(pg - 1);

@@ -47,8 +47,9 @@ They were also tested on upstream v1.5: `anima-lowmem-8` (`9aeabbd`) with ggml
 `patches/avx_vnni_ggml.patch` after it, then `stable-diffusion-att32.patch`.
 Both patches applied cleanly and the merged `sd-cli`/`sd-server` built and ran:
 normal 512x512 output was bit-identical to att32 and `--fast` (832x1216,
-including small-face refinement) worked. `--no-mmap` with pageout was tested too: outputs are
-bit-identical and peak RSS drops 4039 -> 2314 MB, but sampling slows from about
-4.3 s to 5.5-7.3 s at 512x512 1-step because anonymous pages go to swap. Keep
-the default mmap mode with pageout; with `--no-mmap`, set `SD_WQ_PAGEOUT=0`. The fork's WebUI changes are independent of
+including small-face refinement) worked. `--no-mmap` automatically disables pageout: the
+`/proc/self/maps` guard only pages out file-backed mappings, so `--no-mmap`
+keeps peak RSS around 4 GB and sampling around 4.3 s with bit-identical output.
+In the default mmap mode pageout stays active (about 2.7 GB vs 4 GB off);
+`SD_WQ_PAGEOUT=0` disables it explicitly. The fork's WebUI changes are independent of
 these engine patches and were tested with the upstream v1.5 `--fast` flow.
