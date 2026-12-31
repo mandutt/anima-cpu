@@ -13,6 +13,21 @@
 - 속도와 품질을 잃지 않고 램을 줄입니다. `att32`는 fast-block int8 캐시를 만든 뒤 더 이상 쓰지 않는 원본 mmap 가중치 페이지를 `madvise(MADV_PAGEOUT)`로 방출합니다. 512x512 1step CLI에서 peak RSS가 **3677 → 2665MB**로 줄고 출력은 bit-identical이었으며, WebUI q6_K RSS는 **4486 → 3733MB**로 줄었습니다.
 - WebUI에서 텍스트 인코더를 선택할 수 있게 하고(Settings → Engine → Text encoder), Qwen3-0.6B 양자화들을 평가합니다. 기본값은 q6_K이며, 최고 품질을 원하면 BF16을 선택할 수 있습니다(1step 다중 프롬프트 평균 **+1.65dB**, 램 **+675MB**, 테스트상 속도 페널티 없음).
 
+**Intel SMT와 AMX를 활용하는 이유**
+
+이 머신은 물리 코어 2개 × SMT2 = 논리 CPU 4개를 제공합니다. `-t 2` 생성기는 워커 스레드 2개만 쓰므로 형제 논리 CPU가 대부분 남습니다. 이 Xeon에서 AMX TMUL은 AVX-512 FMA 경로와 별개의 실행 유닛입니다. 마이크로벤치에서 한 형제의 AVX-512 루프가 약 100%를 유지하는 동안 다른 형제의 AMX-INT8은 약 96%를 동시에 유지했습니다. 이 포크의 목표는 같은 AVX-512 유닛에 스레드를 더 얹는 대신, 남아 있던 SMT 용량에서 AMX-INT8 타일을 돌려(결정론적 결과를 위해 bit-identical AVX-512 VNNI twin 경로와 함께) 속도를 얻는 것입니다.
+
+**원본 엔진 대비 실측 속도**
+
+같은 호스트(Intel Xeon Platinum 8488C, 스레드 2개, 512×512, seed 77, Q8_0 DiT + q6_K 텍스트), upstream 원본 `sd-cli` vs 이 포크의 `att32` `sd-cli`. 순차·교차 실행이며 호스트 부하에 따라 시간이 변합니다.
+
+| 스텝 | upstream 원본 (sample / wall) | 이 포크 att32 (sample / wall) | 배율 (sample / wall) |
+|---|---:|---:|---:|
+| 1 | 26.18–27.76초 / 28.17–29.56초 | **4.68–4.87초 / 5.44–5.77초** | **약 5.6× / 약 5.1×** |
+| 4 | 100.40초 / 102.11초 | **12.90초 / 13.71초** | **약 7.8× / 약 7.4×** |
+
+upstream 원본은 이 작업을 시작할 때 들어 있던 수정 전 엔진입니다. 포크의 속도 향상은 fast-block int8/AMX 경로, Q8 fast matmul, attention/VAE fusion, pageout에서 나옵니다. 엔진 비교는 양쪽 모두 같은 Q8+q6 모델로 측정했습니다.
+
 **포함 내용**
 
 - `webui/`: 텍스트 인코더 드롭다운, 자동 우선순위 `q6_K → BF16 → q4`, q8 prefetch 및 관련 WebUI 변경

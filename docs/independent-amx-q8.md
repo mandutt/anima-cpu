@@ -16,6 +16,26 @@ here.
    quantizations against a true BF16 text reference.
 5. Record what worked, what did not, and how to reproduce it.
 
+## Why SMT/AMX
+
+The test machine has 2 physical cores with 2 SMT threads each (4 logical CPUs).
+The upstream generator uses 2 worker threads, leaving sibling logical CPUs mostly
+idle. On Xeon, AMX TMUL is a separate execution unit from AVX-512 FMA: in a
+microbenchmark an AVX-512 loop on one SMT sibling held about 100% while AMX-INT8
+on the sibling ran at about 96%. The fork therefore targets using that spare SMT
+capacity for AMX-INT8 tiles, paired with a bit-identical AVX-512 VNNI twin path
+for deterministic results.
+
+Same-host engine comparison (2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text,
+upstream original vs att32):
+
+| Steps | Upstream original sample / wall | att32 sample / wall | Speedup |
+|---|---:|---:|---:|
+| 1 | 26.18-27.76 s / 28.17-29.56 s | 4.68-4.87 s / 5.44-5.77 s | ~5.6x / ~5.1x |
+| 4 | 100.40 s / 102.11 s | 12.90 s / 13.71 s | ~7.8x / ~7.4x |
+
+Host load varies; these are sequential interleaved runs.
+
 ## Engine changes (patches/independent)
 
 Our work started from the upstream fast engine and extends it:

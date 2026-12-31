@@ -13,6 +13,21 @@ This is a personal fork of [sepiablue-ai/anima-cpu](https://github.com/sepiablue
 - Reduce RAM without sacrificing speed or quality: `att32` pages out original mmap weight pages after the fast-block int8 cache is built (`madvise(MADV_PAGEOUT)`). On 512x512 1-step CLI, peak RSS dropped **3677 -> 2665 MB** with bit-identical output; WebUI q6_K RSS dropped **4486 -> 3733 MB**.
 - Make the text encoder selectable in the WebUI (Settings -> Engine -> Text encoder) and evaluate Qwen3-0.6B quantizations. Default is q6_K; BF16 stays selectable for maximum fidelity (about **+1.65 dB** average at 1-step multi-prompt, at **+675 MB RAM** and no measurable speed penalty in our tests).
 
+**Why Intel SMT matters here**
+
+This machine exposes 2 physical cores with 2 SMT threads each (4 logical CPUs). With a 2-thread generator (`-t 2`), the sibling logical CPUs are mostly left over. On this Xeon, AMX TMUL is a separate execution unit from the AVX-512 FMA path: in our microbenchmark an AVX-512 loop on one sibling held about 100% while AMX-INT8 ran at about 96% on the sibling. The goal of this fork is to turn that otherwise idle SMT capacity into speed by running AMX-INT8 tiles there (with a bit-identical AVX-512 VNNI twin path for deterministic results), instead of merely adding more threads to the same AVX-512 units.
+
+**Measured speed vs the upstream engine**
+
+Same host (Intel Xeon Platinum 8488C, 2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text), upstream original `sd-cli` vs this fork's `att32` `sd-cli`. Runs were sequential and interleaved; host load varies between runs.
+
+| Steps | Upstream original (sample / wall) | This fork att32 (sample / wall) | Speedup (sample / wall) |
+|---|---:|---:|---:|
+| 1 | 26.18-27.76 s / 28.17-29.56 s | **4.68-4.87 s / 5.44-5.77 s** | **~5.6x / ~5.1x** |
+| 4 | 100.40 s / 102.11 s | **12.90 s / 13.71 s** | **~7.8x / ~7.4x** |
+
+The upstream original is the unmodified engine shipped at the start of this work; the fork's speedup comes from the fast-block int8/AMX path, Q8 fast matmul, attention/VAE fusion and pageout. Use the same Q8+q6 models on both sides for a fair engine comparison.
+
 **What is here**
 
 - `webui/`: text-encoder dropdown, auto priority `q6_K -> BF16 -> q4`, q8 prefetch, and related WebUI changes.
