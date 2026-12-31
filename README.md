@@ -41,7 +41,7 @@ Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default se
 **Scope and caveats**
 
 - No models or binaries are included; model and upstream licenses remain unchanged.
-- The reference patches were developed against `anima-lowmem` base `8ce5f18`. They also apply cleanly on upstream v1.5 (`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, plus upstream `avx_vnni_ggml.patch` applied after ours). A build of that merge was tested: normal 512x512 output was bit-identical to att32, and `--fast` (832x1216, including small-face refinement) worked in both CLI and the fork WebUI. `--no-mmap` with our pageout is not tested yet.
+- The reference patches were developed against `anima-lowmem` base `8ce5f18`. They also apply cleanly on upstream v1.5 (`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, plus upstream `avx_vnni_ggml.patch` applied after ours). A build of that merge was tested: normal 512x512 output was bit-identical to att32, and `--fast` (832x1216, including small-face refinement) worked in both CLI and the fork WebUI. `--no-mmap` with pageout was tested: output is bit-identical and peak RSS drops **4039 -> 2314 MB**, but sampling slows from about **4.3 s to 5.5-7.3 s** at 512x512 1-step because anonymous pages are pushed to swap. Keep the default mmap mode with pageout; if using `--no-mmap`, set `SD_WQ_PAGEOUT=0` to avoid the slowdown.
 - The upstream `install.sh` and v1.5 documentation below remain the authoritative instructions for installing the normal upstream release.
 
 ---

@@ -66,7 +66,11 @@ Both patches applied cleanly; `sd-cli` and `sd-server` built (Release,
 - fork WebUI with the merged `sd-server`: `fast_available=True`, text-encoder
   selection worked, fast job produced a PNG with `upscale_latent` and face
   detection (`face: confidence=1.000`, bbox), DGL 17.77 s.
-- `--no-mmap` with our pageout was not tested; use the default mmap mode.
+- `--no-mmap` with pageout was tested at 512x512 1-step Q8 DiT + q6_K text:
+  output was bit-identical (MSE 0), peak RSS dropped **4039 -> 2314 MB**, but
+  sampling slowed from about **4.3 s to 5.5-7.3 s** because anonymous pages were
+  pushed to swap. Keep the default mmap mode for pageout; with `--no-mmap`, use
+  `SD_WQ_PAGEOUT=0` to avoid the slowdown.
 
 ## Engine changes (patches/independent)
 

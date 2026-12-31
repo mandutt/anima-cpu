@@ -22,7 +22,7 @@
 **範囲と注意**
 
 - モデルとバイナリは含みません。モデルと upstream のライセンスはそのままです。
-- 参照パッチは `anima-lowmem` ベース `8ce5f18` 向けに開発しましたが、upstream v1.5（`anima-lowmem-8` / `9aeabbd`、ggml `5db9ef6`、本パッチの後に upstream `avx_vnni_ggml.patch` を適用）にもきれいに適用できます。そのマージビルドをテストしました：通常の 512x512 出力は att32 と bit-identical、`--fast`（832x1216、小さい顔の描き直しを含む）は CLI と本フォーク WebUI の両方で動作しました。`--no-mmap` と pageout の組み合わせは未検証です。
+- 参照パッチは `anima-lowmem` ベース `8ce5f18` 向けに開発しましたが、upstream v1.5（`anima-lowmem-8` / `9aeabbd`、ggml `5db9ef6`、本パッチの後に upstream `avx_vnni_ggml.patch` を適用）にもきれいに適用できます。そのマージビルドをテストしました：通常の 512x512 出力は att32 と bit-identical、`--fast`（832x1216、小さい顔の描き直しを含む）は CLI と本フォーク WebUI の両方で動作しました。`--no-mmap` と pageout の組み合わせもテストしました：出力は bit-identical で peak RSS は **4039 → 2314MB** に減りますが、512x512 1step の sampling は **4.3 秒 → 5.5〜7.3 秒** に遅くなります（匿名ページが swap に追い出されるため）。pageout を使うなら既定の mmap モードを維持し、`--no-mmap` では `SD_WQ_PAGEOUT=0` を推奨します。
 - 以下の upstream `install.sh` と v1.5 ドキュメントは、通常の upstream リリースをインストールする正式な手順です。
 
 **Intel SMT と AMX を活用する理由**

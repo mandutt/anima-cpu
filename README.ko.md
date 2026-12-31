@@ -41,7 +41,7 @@ upstream 원본은 이 작업을 시작할 때 들어 있던 수정 전 엔진�
 **범위와 주의사항**
 
 - 모델과 바이너리는 포함하지 않습니다. 모델 및 upstream 라이선스는 그대로입니다.
-- 참고 패치는 `anima-lowmem` base `8ce5f18` 기준으로 개발했지만 upstream v1.5(`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, 우리 패치 뒤에 upstream `avx_vnni_ggml.patch` 적용)에도 깨끗하게 적용됩니다. 이 병합 빌드를 테스트했습니다: 일반 512×512 출력은 att32와 bit-identical이었고, `--fast`(832×1216, 작은 얼굴 다시 그리기 포함)는 CLI와 포크 WebUI 모두에서 정상 동작했습니다. `--no-mmap`과 pageout 조합은 아직 미검증입니다.
+- 참고 패치는 `anima-lowmem` base `8ce5f18` 기준으로 개발했지만 upstream v1.5(`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, 우리 패치 뒤에 upstream `avx_vnni_ggml.patch` 적용)에도 깨끗하게 적용됩니다. 이 병합 빌드를 테스트했습니다: 일반 512×512 출력은 att32와 bit-identical이었고, `--fast`(832×1216, 작은 얼굴 다시 그리기 포함)는 CLI와 포크 WebUI 모두에서 정상 동작했습니다. `--no-mmap`과 pageout 조합도 테스트했습니다: 출력은 bit-identical이고 peak RSS가 **4039 → 2314MB**로 줄지만, 512×512 1step sampling이 약 **4.3초 → 5.5–7.3초**로 느려집니다(익명 페이지가 swap으로 밀려남). pageout을 쓰려면 기본 mmap 모드를 유지하고, `--no-mmap`을 쓸 때는 `SD_WQ_PAGEOUT=0`으로 끄는 것을 권장합니다.
 - 아래의 upstream `install.sh`와 v1.5 문서는 일반 upstream 릴리스를 설치하는 정식 절차입니다.
 
 ---
