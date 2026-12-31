@@ -13,6 +13,23 @@
 - 速度と品質を犠牲にせず RAM を削減する。`att32` は fast-block int8 キャッシュを構築した後、不要になった元の mmap 重みページを `madvise(MADV_PAGEOUT)` で解放する。512x512 1step CLI で peak RSS が **3677 → 2665MB**、出力は bit-identical。WebUI の q6_K `sd-server` RSS は **4486 → 3733MB**。
 - WebUI でテキストエンコーダを選択可能にし（Settings → Engine → Text encoder）、Qwen3-0.6B 量子化を評価する。既定は q6_K、最高品質は BF16 を選択可能（1step 複数プロンプト平均 **+1.65dB**、RAM **+675MB**、テスト上速度ペナルティなし）。
 
+**テスト用 VPS での実測性能**
+
+条件：テスト用 VPS、2 スレッド（`-t 2`）、本フォークの既定 **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K テキスト**、`--cfg-scale 1`、euler/beta、4 ステップ、seed 42、`--mmap` + pageout。各 1 回、プロセス開始から PNG 保存までの wall 時間。ホスト負荷で変動します。
+
+| 条件 | 時間 |
+|---|---:|
+| 512×512、4 ステップ | 18.8〜20.6 秒（2 回） |
+| 832×1216、二段階生成（t2i） | 28.7 秒 |
+| 832×1216、二段階生成（SnapRef、キャッシュヒット） | 48.4 秒 |
+| 832×1216、fast、t2i | 25.9 秒 |
+| 832×1216、fast、t2i 全身（小さい顔を 1 つ描き直し） | 20.7 秒 |
+| 832×1216、fast、SnapRef（キャッシュヒット） | 23.0 秒 |
+| 512×512、SnapRef、初回 / 次の画像 | 36.8 秒 / 22.4 秒 |
+| キャラクター LoRA の行 | 未測定（テスト素材にキャラクター LoRA ファイルなし） |
+
+SnapRef は `snapref_v3.safetensors` と参照画像 `docs/images/snapref_reference.png` を使用し、キャッシュヒットは保存済み解析結果を再利用します。キャラクター LoRA はテスト素材にファイルがないため未測定です。
+
 **含まれるもの**
 
 - `webui/`: テキストエンコーダのドロップダウン、自動優先順位 `q6_K → BF16 → q4`、q8 prefetch など

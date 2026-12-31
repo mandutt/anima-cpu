@@ -32,6 +32,23 @@ The upstream original is the unmodified engine shipped at the start of this work
 
 Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default setup uses **Anima Q8_0 + Qwen3 q6_K** for closer image fidelity. That change increases RAM use (larger DiT weights plus the fast-block int8 cache). To offset it, `att32` pages out original mmap weight pages after building the cache: CLI peak RSS dropped **3677 -> 2665 MB** and WebUI q6_K `sd-server` RSS dropped **4486 -> 3733 MB**, with bit-identical output and no measurable speed loss. Even after this optimization, the Q8+q6 default still uses more RAM than upstream's original Q4+q4 baseline (about 1.43GB peak RSS in the original engine); that increase is the cost of the higher-precision default, not a leak.
 
+**Measured performance on the test VPS**
+
+Test conditions: test VPS, 2 threads (`-t 2`), this fork's default **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K text**, `--cfg-scale 1`, euler/beta, 4 steps, seed 42, `--mmap` with pageout. One run each; total wall time from process start to saved PNG; host load varies.
+
+| Condition | Time |
+|---|---:|
+| 512×512, 4 steps | 18.8–20.6 s (2 runs) |
+| 832×1216, two stages (t2i) | 28.7 s |
+| 832×1216, two stages (SnapRef, cache hit) | 48.4 s |
+| 832×1216, fast, t2i | 25.9 s |
+| 832×1216, fast, t2i full body (one small face redrawn) | 20.7 s |
+| 832×1216, fast, SnapRef (cache hit) | 23.0 s |
+| 512×512, SnapRef, first / next image | 36.8 s / 22.4 s |
+| Character LoRA rows | not measured (no character LoRA file in the test assets) |
+
+SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Character LoRA timings were not measured because the test assets contain no character LoRA.
+
 **What is here**
 
 - `webui/`: text-encoder dropdown, auto priority `q6_K -> BF16 -> q4`, q8 prefetch, and related WebUI changes.

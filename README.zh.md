@@ -13,6 +13,23 @@
 - 在不损失速度和画质的前提下减少 RAM：`att32` 在构建 fast-block int8 缓存后，用 `madvise(MADV_PAGEOUT)` 释放不再需要的原 mmap 权重页。512x512 1step CLI 的 peak RSS 从 **3677 → 2665MB** 降至，输出 bit-identical；WebUI 的 q6_K `sd-server` RSS 从 **4486 → 3733MB** 降至。
 - 让 WebUI 可选择文本编码器（Settings → Engine → Text encoder），并评估 Qwen3-0.6B 量化。默认 q6_K，最高画质可选 BF16（1step 多提示平均 **+1.65dB**，RAM **+675MB**，测试中无速度损失）。
 
+**测试 VPS 实测性能**
+
+条件：测试 VPS、2 线程（`-t 2`）、本 fork 默认 **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K 文本**、`--cfg-scale 1`、euler/beta、4 步、seed 42、`--mmap` + pageout。各运行 1 次，从进程启动到保存 PNG 的总 wall 时间；受主机负载影响。
+
+| 条件 | 时间 |
+|---|---:|
+| 512×512、4 步 | 18.8–20.6 秒（2 次） |
+| 832×1216、两阶段生成（t2i） | 28.7 秒 |
+| 832×1216、两阶段生成（SnapRef，命中缓存） | 48.4 秒 |
+| 832×1216、fast、t2i | 25.9 秒 |
+| 832×1216、fast、t2i 全身（重绘 1 张小脸） | 20.7 秒 |
+| 832×1216、fast、SnapRef（命中缓存） | 23.0 秒 |
+| 512×512、SnapRef、首次 / 下一张 | 36.8 秒 / 22.4 秒 |
+| 角色 LoRA 行 | 未测量（测试资产中没有角色 LoRA 文件） |
+
+SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_reference.png`，命中缓存时复用已保存的解析结果。测试资产中没有角色 LoRA 文件，因此未测量角色 LoRA。
+
 **包含内容**
 
 - `webui/`: 文本编码器下拉框、自动优先级 `q6_K → BF16 → q4`、q8 prefetch 等
