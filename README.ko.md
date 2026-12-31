@@ -8,18 +8,18 @@
 
 **목적**
 
-- GPU 없이 CPU 전용 Intel Xeon Platinum 8488C(Sapphire Rapids, AMX-INT8 + AVX-512 VNNI)에서 Anima Turbo v1.1을 결정론적으로 가속해 실용적으로 실행합니다.
+- 인텔 **AVX/AVX-512와 AMX**를 활용할 수 있는 CPU 전용 환경(테스트 VPS)에서 Anima Turbo v1.1을 결정론적으로 가속해 실용적으로 실행합니다.
 - fast-block 엔진에 AMX-INT8 DiT 경로, AMX와 bit-identical한 AVX-512 twin 커널, attention/VAE fusion, Q8_0 GGUF 지원을 추가하고, 진짜 BF16 DiT + BF16 텍스트 기준과 비교합니다.
 - 속도와 품질을 잃지 않고 램을 줄입니다. `att32`는 fast-block int8 캐시를 만든 뒤 더 이상 쓰지 않는 원본 mmap 가중치 페이지를 `madvise(MADV_PAGEOUT)`로 방출합니다. 512x512 1step CLI에서 peak RSS가 **3677 → 2665MB**로 줄고 출력은 bit-identical이었으며, WebUI q6_K RSS는 **4486 → 3733MB**로 줄었습니다.
 - WebUI에서 텍스트 인코더를 선택할 수 있게 하고(Settings → Engine → Text encoder), Qwen3-0.6B 양자화들을 평가합니다. 기본값은 q6_K이며, 최고 품질을 원하면 BF16을 선택할 수 있습니다(1step 다중 프롬프트 평균 **+1.65dB**, 램 **+675MB**, 테스트상 속도 페널티 없음).
 
 **Intel SMT와 AMX를 활용하는 이유**
 
-이 머신은 물리 코어 2개 × SMT2 = 논리 CPU 4개를 제공합니다. `-t 2` 생성기는 워커 스레드 2개만 쓰므로 형제 논리 CPU가 대부분 남습니다. 이 Xeon에서 AMX TMUL은 AVX-512 FMA 경로와 별개의 실행 유닛입니다. 마이크로벤치에서 한 형제의 AVX-512 루프가 약 100%를 유지하는 동안 다른 형제의 AMX-INT8은 약 96%를 동시에 유지했습니다. 이 포크의 목표는 같은 AVX-512 유닛에 스레드를 더 얹는 대신, 남아 있던 SMT 용량에서 AMX-INT8 타일을 돌려(결정론적 결과를 위해 bit-identical AVX-512 VNNI twin 경로와 함께) 속도를 얻는 것입니다.
+테스트 VPS는 물리 코어 2개 × SMT2 = 논리 CPU 4개를 제공합니다. `-t 2` 생성기는 워커 스레드 2개만 쓰므로 형제 논리 CPU가 대부분 남습니다. 인텔 AMX 지원 CPU에서 AMX TMUL은 AVX-512 FMA 경로와 별개의 실행 유닛입니다. 마이크로벤치에서 한 형제의 AVX-512 루프가 약 100%를 유지하는 동안 다른 형제의 AMX-INT8은 약 96%를 동시에 유지했습니다. 이 포크의 목표는 같은 AVX-512 유닛에 스레드를 더 얹는 대신, 남아 있던 SMT 용량에서 AMX-INT8 타일을 돌려(결정론적 결과를 위해 bit-identical AVX-512 VNNI twin 경로와 함께) 속도를 얻는 것입니다.
 
 **원본 엔진 대비 실측 속도**
 
-같은 호스트(Intel Xeon Platinum 8488C, 스레드 2개, 512×512, seed 77, Q8_0 DiT + q6_K 텍스트), upstream 원본 `sd-cli` vs 이 포크의 `att32` `sd-cli`. 순차·교차 실행이며 호스트 부하에 따라 시간이 변합니다.
+같은 테스트 VPS(스레드 2개, 512×512, seed 77, Q8_0 DiT + q6_K 텍스트), upstream 원본 `sd-cli` vs 이 포크의 `att32` `sd-cli`. 순차·교차 실행이며 호스트 부하에 따라 시간이 변합니다.
 
 | 스텝 | upstream 원본 (sample / wall) | 이 포크 att32 (sample / wall) | 배율 (sample / wall) |
 |---|---:|---:|---:|
@@ -27,6 +27,10 @@
 | 4 | 100.40초 / 102.11초 | **12.90초 / 13.71초** | **약 7.8× / 약 7.4×** |
 
 upstream 원본은 이 작업을 시작할 때 들어 있던 수정 전 엔진입니다. 포크의 속도 향상은 fast-block int8/AMX 경로, Q8 fast matmul, attention/VAE fusion, pageout에서 나옵니다. 엔진 비교는 양쪽 모두 같은 Q8+q6 모델로 측정했습니다.
+
+**램 소모와 페이지아웃 최적화**
+
+원래 anima-cpu의 기본 세팅은 Anima Q4 + Qwen3 q4이지만, 이 포크의 기본 세팅은 더 나은 이미지 충실도를 위해 **Anima Q8_0 + Qwen3 q6_K**를 사용합니다. 이 변경으로 더 큰 DiT 가중치와 fast-block int8 캐시 때문에 램 소모가 늘어납니다. 이를 상쇄하기 위해 `att32`는 캐시를 만든 뒤 더 이상 쓰지 않는 원본 mmap 가중치 페이지를 방출합니다: CLI peak RSS **3677 → 2665MB**, WebUI q6_K `sd-server` RSS **4486 → 3733MB**로 줄었고 출력은 bit-identical이며 속도 손실은 관측되지 않았습니다. 이 최적화 후에도 Q8+q6 기본 세팅은 원래 upstream Q4+q4 기준선(원본 엔진 peak RSS 약 1.43GB)보다 램을 더 많이 씁니다. 이는 더 높은 정밀도 기본값의 비용이며 메모리 누수가 아닙니다.
 
 **포함 내용**
 

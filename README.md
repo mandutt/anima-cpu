@@ -8,18 +8,18 @@ This is a personal fork of [sepiablue-ai/anima-cpu](https://github.com/sepiablue
 
 **Purpose**
 
-- Make Anima Turbo v1.1 practical on a CPU-only Intel Xeon Platinum 8488C (Sapphire Rapids, AMX-INT8 + AVX-512 VNNI) with deterministic acceleration, without a GPU.
+- Make Anima Turbo v1.1 practical on CPU-only servers when Intel **AVX/AVX-512 and AMX** are available (tested on a CPU-only test VPS), with deterministic acceleration, without a GPU.
 - Extend the fast-block engine with an AMX-INT8 DiT path, bit-identical AVX-512 twin kernels, attention/VAE fusion, and Q8_0 GGUF support; measure it against a true BF16 DiT + BF16 text reference.
 - Reduce RAM without sacrificing speed or quality: `att32` pages out original mmap weight pages after the fast-block int8 cache is built (`madvise(MADV_PAGEOUT)`). On 512x512 1-step CLI, peak RSS dropped **3677 -> 2665 MB** with bit-identical output; WebUI q6_K RSS dropped **4486 -> 3733 MB**.
 - Make the text encoder selectable in the WebUI (Settings -> Engine -> Text encoder) and evaluate Qwen3-0.6B quantizations. Default is q6_K; BF16 stays selectable for maximum fidelity (about **+1.65 dB** average at 1-step multi-prompt, at **+675 MB RAM** and no measurable speed penalty in our tests).
 
 **Why Intel SMT matters here**
 
-This machine exposes 2 physical cores with 2 SMT threads each (4 logical CPUs). With a 2-thread generator (`-t 2`), the sibling logical CPUs are mostly left over. On this Xeon, AMX TMUL is a separate execution unit from the AVX-512 FMA path: in our microbenchmark an AVX-512 loop on one sibling held about 100% while AMX-INT8 ran at about 96% on the sibling. The goal of this fork is to turn that otherwise idle SMT capacity into speed by running AMX-INT8 tiles there (with a bit-identical AVX-512 VNNI twin path for deterministic results), instead of merely adding more threads to the same AVX-512 units.
+The test VPS exposes 2 physical cores with 2 SMT threads each (4 logical CPUs). With a 2-thread generator (`-t 2`), the sibling logical CPUs are mostly left over. On Intel CPUs with AMX, the AMX TMUL unit is separate from the AVX-512 FMA path: in our microbenchmark an AVX-512 loop on one sibling held about 100% while AMX-INT8 ran at about 96% on the sibling. The goal of this fork is to turn that otherwise idle SMT capacity into speed by running AMX-INT8 tiles there (with a bit-identical AVX-512 VNNI twin path for deterministic results), instead of merely adding more threads to the same AVX-512 units.
 
 **Measured speed vs the upstream engine**
 
-Same host (Intel Xeon Platinum 8488C, 2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text), upstream original `sd-cli` vs this fork's `att32` `sd-cli`. Runs were sequential and interleaved; host load varies between runs.
+Same test VPS (2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text), upstream original `sd-cli` vs this fork's `att32` `sd-cli`. Runs were sequential and interleaved; host load varies between runs.
 
 | Steps | Upstream original (sample / wall) | This fork att32 (sample / wall) | Speedup (sample / wall) |
 |---|---:|---:|---:|
@@ -27,6 +27,10 @@ Same host (Intel Xeon Platinum 8488C, 2 threads, 512x512, seed 77, Q8_0 DiT + q6
 | 4 | 100.40 s / 102.11 s | **12.90 s / 13.71 s** | **~7.8x / ~7.4x** |
 
 The upstream original is the unmodified engine shipped at the start of this work; the fork's speedup comes from the fast-block int8/AMX path, Q8 fast matmul, attention/VAE fusion and pageout. Use the same Q8+q6 models on both sides for a fair engine comparison.
+
+**RAM trade-off and pageout**
+
+Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default setup uses **Anima Q8_0 + Qwen3 q6_K** for closer image fidelity. That change increases RAM use (larger DiT weights plus the fast-block int8 cache). To offset it, `att32` pages out original mmap weight pages after building the cache: CLI peak RSS dropped **3677 -> 2665 MB** and WebUI q6_K `sd-server` RSS dropped **4486 -> 3733 MB**, with bit-identical output and no measurable speed loss. Even after this optimization, the Q8+q6 default still uses more RAM than upstream's original Q4+q4 baseline (about 1.43GB peak RSS in the original engine); that increase is the cost of the higher-precision default, not a leak.
 
 **What is here**
 

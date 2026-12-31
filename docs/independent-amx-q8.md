@@ -1,8 +1,8 @@
 # Independent work: AMX/AVX-512 acceleration, Q8_0, and memory pageout
 
 This document summarizes the independent experiments in this fork. They were run
-on a CPU-only Intel Xeon Platinum 8488C (Sapphire Rapids, AMX-INT8 + AVX-512
-VNNI), 2 threads, 15 GB RAM. Host CPU load varied between runs; timing numbers are
+on a CPU-only test VPS with an Intel CPU supporting AVX-512 and AMX,
+2 threads, 15 GB RAM. Host CPU load varied between runs; timing numbers are
 representative rather than exact. No model weights or binaries are distributed
 here.
 
@@ -18,15 +18,15 @@ here.
 
 ## Why SMT/AMX
 
-The test machine has 2 physical cores with 2 SMT threads each (4 logical CPUs).
+The test VPS has 2 physical cores with 2 SMT threads each (4 logical CPUs).
 The upstream generator uses 2 worker threads, leaving sibling logical CPUs mostly
-idle. On Xeon, AMX TMUL is a separate execution unit from AVX-512 FMA: in a
+idle. On Intel CPUs with AMX, the AMX TMUL unit is separate from the AVX-512 FMA path: in a
 microbenchmark an AVX-512 loop on one SMT sibling held about 100% while AMX-INT8
 on the sibling ran at about 96%. The fork therefore targets using that spare SMT
 capacity for AMX-INT8 tiles, paired with a bit-identical AVX-512 VNNI twin path
 for deterministic results.
 
-Same-host engine comparison (2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text,
+Same-test-VPS engine comparison (2 threads, 512x512, seed 77, Q8_0 DiT + q6_K text,
 upstream original vs att32):
 
 | Steps | Upstream original sample / wall | att32 sample / wall | Speedup |
@@ -35,6 +35,17 @@ upstream original vs att32):
 | 4 | 100.40 s / 102.11 s | 12.90 s / 13.71 s | ~7.8x / ~7.4x |
 
 Host load varies; these are sequential interleaved runs.
+
+## Default setup: RAM trade-off and pageout
+
+Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4. This fork's production setup
+uses Anima Q8_0 + Qwen3 q6_K for better image fidelity, which increases RAM use
+(larger DiT weights and the fast-block int8 cache). `att32` offsets part of that
+by paging out original mmap weight pages after building the cache: CLI peak RSS
+3677 -> 2665 MB and WebUI q6_K `sd-server` RSS 4486 -> 3733 MB, with bit-identical
+output and no measurable speed loss. The original Q4+q4 baseline measured about
+1.43 GB peak RSS in the upstream engine; the remaining increase is the cost of
+the higher-precision default, not a leak.
 
 ## Engine changes (patches/independent)
 

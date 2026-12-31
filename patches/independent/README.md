@@ -36,8 +36,8 @@ cmake --build build --target sd-cli sd-server -j 4
 
 Paths in `git apply` are relative to wherever you cloned `anima-cpu`; use absolute
 paths if the clones are not siblings. The build flags above are the ones used for
-the reported measurements on an Intel Xeon Platinum 8488C (Sapphire Rapids,
-AMX-INT8 + AVX-512 VNNI) with GCC and CMake in Release mode.
+the reported measurements on a test VPS with an Intel CPU supporting
+AVX-512 and AMX, built with GCC and CMake in Release mode.
 
 ## Compatibility note
 
