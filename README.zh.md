@@ -13,22 +13,29 @@
 - 在不损失速度和画质的前提下减少 RAM：`att32` 在构建 fast-block int8 缓存后，用 `madvise(MADV_PAGEOUT)` 释放不再需要的原 mmap 权重页。512x512 1step CLI 的 peak RSS 从 **3677 → 2665MB** 降至，输出 bit-identical；WebUI 的 q6_K `sd-server` RSS 从 **4486 → 3733MB** 降至。
 - 让 WebUI 可选择文本编码器（Settings → Engine → Text encoder），并评估 Qwen3-0.6B 量化。默认 q6_K，最高画质可选 BF16（1step 多提示平均 **+1.65dB**，RAM **+675MB**，测试中无速度损失）。
 
-**测试 VPS 实测性能**
+**upstream 参考值与本 fork 性能对比**
 
-条件：测试 VPS、2 线程（`-t 2`）、本 fork 默认 **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K 文本**、`--cfg-scale 1`、euler/beta、4 步、seed 42、`--mmap` + pageout。各运行 1 次，从进程启动到保存 PNG 的总 wall 时间；受主机负载影响。
+upstream 列是 upstream README 中的实测值（Muse VM，共享 AMD EPYC 9D25，公开 Q4_K_M 模型 + q4 文本）。本 fork 列在测试 VPS（2 线程，`-t 2`）上使用本 fork 默认 **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K 文本**，`--cfg-scale 1`、euler/beta、4 步、seed 42、`--mmap` + pageout 测得。fork 时间为从进程启动到保存 PNG 的总 wall 时间；除注明外各运行 1 次，受主机负载影响。硬件和默认模型不同，请比较同一列内各行，而不是跨列的绝对时间。
 
-| 条件 | 时间 |
-|---|---:|
-| 512×512、4 步 | 18.8–20.6 秒（2 次） |
-| 832×1216、两阶段生成（t2i） | 28.7 秒 |
-| 832×1216、两阶段生成（SnapRef，命中缓存） | 48.4 秒 |
-| 832×1216、fast、t2i | 25.9 秒 |
-| 832×1216、fast、t2i 全身（重绘 1 张小脸） | 20.7 秒 |
-| 832×1216、fast、SnapRef（命中缓存） | 23.0 秒 |
-| 512×512、SnapRef、首次 / 下一张 | 36.8 秒 / 22.4 秒 |
-| 角色 LoRA 行 | 未测量（测试资产中没有角色 LoRA 文件） |
+| 设置 | upstream v1.2 (Muse) | upstream v1.1 (Muse) | 本 fork (测试 VPS, Q8+q6) |
+|---|---:|---:|---:|
+| 512×512、4 步 | 1 分 16 秒（可用 RAM 少：1 分 32 秒） | 1 分 31 秒 | **18.8–20.6 秒**（2 次） |
+| 832×1216、两阶段生成（t2i） | 2 分 09 秒〜2 分 19 秒 | 2 分 58 秒〜3 分 15 秒（繁忙：5 分 10 秒） | **28.7 秒** |
+| 832×1216、两阶段生成（角色 LoRA） | 3 分 05 秒 | 3 分 20 秒 | 未测量 |
+| 832×1216、两阶段生成（SnapRef，命中缓存） | 3 分 11 秒（首次：3 分 45 秒） | 3 分 47 秒 | **48.4 秒** |
+| 512×512、角色 LoRA | 未测量 | 2 分 38 秒（繁忙） | 未测量 |
+| 512×512、SnapRef，首次 / 下一张 | 未测量 | 3 分 15 秒〜3 分 28 秒 / 2 分 38 秒（繁忙） | **36.8 秒 / 22.4 秒** |
 
-SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_reference.png`，命中缓存时复用已保存的解析结果。测试资产中没有角色 LoRA 文件，因此未测量角色 LoRA。
+**832×1216 fast 模式与普通模式对比（4 步）**
+
+| 条件（832×1216） | upstream 普通 (Muse) | upstream fast (Muse) | upstream 变化 | 本 fork 普通 | 本 fork fast | fork 变化 |
+|---|---:|---:|---:|---:|---:|---:|
+| t2i | 127.6 秒 | 77.7 秒 | -39% | 28.7 秒 | 25.9 秒 | -10% |
+| t2i、全身（重绘 1 张小脸） | 114.5 秒 | 92.1 秒 | -20% | 37.6 秒 | 20.7 秒 | -45% |
+| 角色 LoRA | 126.6 秒 | 79.6 秒 | -37% | 未测量 | 未测量 | - |
+| SnapRef | 154.7 秒 | 95.8 秒 | -38% | 48.4 秒 | 23.0 秒 | -52% |
+
+SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_reference.png`，命中缓存时复用已保存的解析结果。测试资产中没有角色 LoRA 文件，因此未测量角色 LoRA。upstream v1.2/v1.1 与 v1.5 数值转录自下方 upstream README。
 
 **包含内容**
 

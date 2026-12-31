@@ -32,22 +32,29 @@ The upstream original is the unmodified engine shipped at the start of this work
 
 Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default setup uses **Anima Q8_0 + Qwen3 q6_K** for closer image fidelity. That change increases RAM use (larger DiT weights plus the fast-block int8 cache). To offset it, `att32` pages out original mmap weight pages after building the cache: CLI peak RSS dropped **3677 -> 2665 MB** and WebUI q6_K `sd-server` RSS dropped **4486 -> 3733 MB**, with bit-identical output and no measurable speed loss. Even after this optimization, the Q8+q6 default still uses more RAM than upstream's original Q4+q4 baseline (about 1.43GB peak RSS in the original engine); that increase is the cost of the higher-precision default, not a leak.
 
-**Measured performance on the test VPS**
+**Measured performance vs upstream reference**
 
-Test conditions: test VPS, 2 threads (`-t 2`), this fork's default **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K text**, `--cfg-scale 1`, euler/beta, 4 steps, seed 42, `--mmap` with pageout. One run each; total wall time from process start to saved PNG; host load varies.
+Upstream columns reproduce the measurements in the upstream README (Muse VM, shared AMD EPYC 9D25, published Q4_K_M model + q4 text). Fork columns were measured on the test VPS (2 threads, `-t 2`) with this fork's default **Anima Turbo v1.1 Q8_0 DiT + Qwen3-0.6B q6_K text**, `--cfg-scale 1`, euler/beta, 4 steps, seed 42, `--mmap` with pageout. Fork times are total wall time from process start to saved PNG; one run each unless noted; host load varies. Hardware and default models differ, so compare rows within each column rather than absolute times across columns.
 
-| Condition | Time |
-|---|---:|
-| 512×512, 4 steps | 18.8–20.6 s (2 runs) |
-| 832×1216, two stages (t2i) | 28.7 s |
-| 832×1216, two stages (SnapRef, cache hit) | 48.4 s |
-| 832×1216, fast, t2i | 25.9 s |
-| 832×1216, fast, t2i full body (one small face redrawn) | 20.7 s |
-| 832×1216, fast, SnapRef (cache hit) | 23.0 s |
-| 512×512, SnapRef, first / next image | 36.8 s / 22.4 s |
-| Character LoRA rows | not measured (no character LoRA file in the test assets) |
+| Setting | Upstream v1.2 (Muse) | Upstream v1.1 (Muse) | This fork (test VPS, Q8+q6) |
+|---|---:|---:|---:|
+| 512×512, 4 steps | 1 min 16 s (low free RAM: 1 min 32 s) | 1 min 31 s | **18.8–20.6 s** (2 runs) |
+| 832×1216, two stages (t2i) | 2 min 09 s to 2 min 19 s | 2 min 58 s to 3 min 15 s (busy: 5 min 10 s) | **28.7 s** |
+| 832×1216, two stages (character LoRA) | 3 min 05 s | 3 min 20 s | not measured |
+| 832×1216, two stages (SnapRef, cache hit) | 3 min 11 s (first: 3 min 45 s) | 3 min 47 s | **48.4 s** |
+| 512×512, character LoRA | not measured | 2 min 38 s (busy) | not measured |
+| 512×512, SnapRef, first / next image | not measured | 3 min 15 s to 3 min 28 s / 2 min 38 s (busy) | **36.8 s / 22.4 s** |
 
-SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Character LoRA timings were not measured because the test assets contain no character LoRA.
+**832×1216 fast mode vs normal (4 steps)**
+
+| Condition (832×1216) | Upstream Normal (Muse) | Upstream Fast (Muse) | Upstream Change | This fork Normal | This fork Fast | Fork Change |
+|---|---:|---:|---:|---:|---:|---:|
+| t2i | 127.6 s | 77.7 s | -39% | 28.7 s | 25.9 s | -10% |
+| t2i, full body (one small face redrawn) | 114.5 s | 92.1 s | -20% | 37.6 s | 20.7 s | -45% |
+| Character LoRA | 126.6 s | 79.6 s | -37% | not measured | not measured | - |
+| SnapRef | 154.7 s | 95.8 s | -38% | 48.4 s | 23.0 s | -52% |
+
+SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Character LoRA timings were not measured because the test assets contain no character LoRA. Upstream v1.2/v1.1 and v1.5 figures are transcribed from the upstream README below.
 
 **What is here**
 
