@@ -22,7 +22,7 @@
 **范围与注意**
 
 - 不包含模型和二进制文件；模型与 upstream 许可证保持不变。
-- 引擎补丁面向旧 `anima-lowmem` 基准，不是 upstream v1.5 的新分支。upstream v1.5 新增了 `--fast`，本 fork 的自定义构建没有 `--fast`。混用前需要 rebase 并重新验证。
+- 引擎补丁面向旧 `anima-lowmem` 基准，不是 upstream v1.5 的新分支。应用到 v1.5 前需要 rebase 并重新验证。WebUI 的 fast 模式流程已使用 upstream v1.5 的 `sd-cli`/`sd-server` 测试通过（包含小脸重绘）。
 - 下方的 upstream `install.sh` 与 v1.5 文档仍是安装正常 upstream 版本的正式步骤。
 
 **为什么利用 Intel SMT 和 AMX**

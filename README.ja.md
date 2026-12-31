@@ -22,7 +22,7 @@
 **範囲と注意**
 
 - モデルとバイナリは含みません。モデルと upstream のライセンスはそのままです。
-- エンジンパッチは古い `anima-lowmem` ベース向けで、upstream v1.5 の新しいブランチ向けではありません。upstream v1.5 には `--fast` がありますが、本フォークのカスタムビルドには `--fast` がありません。混ぜる前に rebase と再検証が必要です。
+- エンジンパッチは古い `anima-lowmem` ベース向けで、upstream v1.5 の新しいブランチ向けではありません。v1.5 に適用する前に rebase と再検証が必要です。WebUI の fast モードの流れは upstream v1.5 の `sd-cli`/`sd-server` でテスト済みです（小さい顔の描き直しを含む）。
 - 以下の upstream `install.sh` と v1.5 ドキュメントは、通常の upstream リリースをインストールする正式な手順です。
 
 **Intel SMT と AMX を活用する理由**

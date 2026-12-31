@@ -42,7 +42,7 @@ AVX-512 and AMX, built with GCC and CMake in Release mode.
 ## Compatibility note
 
 The patches were developed on commit `8ce5f18e5bd9` of `anima-lowmem`. Upstream
-v1.5 moved to newer branches (`anima-lowmem-8`) and added `--fast` and other
-changes; the patches may conflict with it. Rebase and re-verify before using them
-with v1.5. The fork's WebUI changes are independent of these engine patches and
-run on the upstream v1.5 WebUI code.
+v1.5 moved to newer branches (`anima-lowmem-8`); the patches may conflict with it.
+Rebase and re-verify before using them with v1.5. The fork's WebUI changes are
+independent of these engine patches and were tested with the upstream v1.5
+`--fast` flow (including small-face refinement).

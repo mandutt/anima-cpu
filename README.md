@@ -41,7 +41,7 @@ Upstream anima-cpu defaults to Anima Q4 + Qwen3 q4, while this fork's default se
 **Scope and caveats**
 
 - No models or binaries are included; model and upstream licenses remain unchanged.
-- The engine patches target the older `anima-lowmem` base, not upstream v1.5's newer branches. Upstream v1.5 adds `--fast`; our custom build does not include `--fast`. Rebase and re-verify before mixing them.
+- The engine patches target the older `anima-lowmem` base, not upstream v1.5's newer branches; rebase and re-verify before applying them to v1.5. The WebUI fast-mode flow was tested with the upstream v1.5 `sd-cli`/`sd-server` (including small-face refinement).
 - The upstream `install.sh` and v1.5 documentation below remain the authoritative instructions for installing the normal upstream release.
 
 ---

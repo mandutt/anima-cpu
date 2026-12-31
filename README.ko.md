@@ -41,7 +41,7 @@ upstream 원본은 이 작업을 시작할 때 들어 있던 수정 전 엔진�
 **범위와 주의사항**
 
 - 모델과 바이너리는 포함하지 않습니다. 모델 및 upstream 라이선스는 그대로입니다.
-- 엔진 패치는 구버전 `anima-lowmem` 기반이며 upstream v1.5의 새 브랜치가 아닙니다. upstream v1.5에는 `--fast`가 추가됐지만 우리 커스텀 빌드에는 `--fast`가 없습니다. 섞어 쓰기 전에 rebase와 재검증이 필요합니다.
+- 엔진 패치는 구버전 `anima-lowmem` 기반이며 upstream v1.5의 새 브랜치가 아닙니다. v1.5에 적용하기 전에 rebase와 재검증이 필요합니다. WebUI의 fast 모드 흐름은 upstream v1.5 `sd-cli`/`sd-server`로 테스트했으며(작은 얼굴 다시 그리기 포함) 정상 동작합니다.
 - 아래의 upstream `install.sh`와 v1.5 문서는 일반 upstream 릴리스를 설치하는 정식 절차입니다.
 
 ---
