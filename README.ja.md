@@ -2,6 +2,50 @@
 
 [English](README.md) | [한국어](README.ko.md) | 日本語 | [简体中文](README.zh.md)
 
+## このフォーク独自の作業
+
+これは [sepiablue-ai/anima-cpu](https://github.com/sepiablue-ai/anima-cpu) の upstream **v1.5** をベースにした個人フォークです。以下は upstream のドキュメントで、WebUI に小さなフォーク変更を加え、エンジン作業は参照用パッチと文書で公開しています。
+
+**目的**
+
+- インテルの **AVX/AVX-512 と AMX** を利用できる CPU 専用環境（テスト用 VPS）で、GPU なしに Anima Turbo v1.1 を決定論的に高速化し実用的に動かす。
+- fast-block エンジンに AMX-INT8 DiT 経路、AMX と bit-identical な AVX-512 twin カーネル、attention/VAE fusion、Q8_0 GGUF 対応を追加し、真の BF16 DiT + BF16 テキスト基準と比較する。
+- 速度と品質を犠牲にせず RAM を削減する。`att32` は fast-block int8 キャッシュを構築した後、不要になった元の mmap 重みページを `madvise(MADV_PAGEOUT)` で解放する。512x512 1step CLI で peak RSS が **3677 → 2665MB**、出力は bit-identical。WebUI の q6_K `sd-server` RSS は **4486 → 3733MB**。
+- WebUI でテキストエンコーダを選択可能にし（Settings → Engine → Text encoder）、Qwen3-0.6B 量子化を評価する。既定は q6_K、最高品質は BF16 を選択可能（1step 複数プロンプト平均 **+1.65dB**、RAM **+675MB**、テスト上速度ペナルティなし）。
+
+**含まれるもの**
+
+- `webui/`: テキストエンコーダのドロップダウン、自動優先順位 `q6_K → BF16 → q4`、q8 prefetch など
+- `patches/independent/stable-diffusion-att32.patch`, `patches/independent/ggml-att32.patch`: `sepiablue-ai/stable-diffusion.cpp` の `anima-lowmem` ブランチ（base `8ce5f18e5bd9`）と `leejet/ggml`（`5db9ef6`）向け参照パッチ。適用・ビルド手順は `patches/independent/README.md`
+- `docs/independent-amx-q8.md`: 測定結果、精度実験、注意事項
+
+**範囲と注意**
+
+- モデルとバイナリは含みません。モデルと upstream のライセンスはそのままです。
+- エンジンパッチは古い `anima-lowmem` ベース向けで、upstream v1.5 の新しいブランチ向けではありません。upstream v1.5 には `--fast` がありますが、本フォークのカスタムビルドには `--fast` がありません。混ぜる前に rebase と再検証が必要です。
+- 以下の upstream `install.sh` と v1.5 ドキュメントは、通常の upstream リリースをインストールする正式な手順です。
+
+**Intel SMT と AMX を活用する理由**
+
+テスト用 VPS は物理コア 2 × SMT2 = 論理 CPU 4 を提供します。`-t 2` 生成器はワーカー 2 スレッドだけを使うため、兄弟の論理 CPU はほぼ余っています。インテルの AMX 対応 CPU では AMX TMUL は AVX-512 FMA 経路とは別の実行ユニットです。マイクロベンチで一方の兄弟の AVX-512 ループが約 100% を保つ間、もう一方の兄弟の AMX-INT8 は約 96% を同時に維持しました。このフォークの目的は、同じ AVX-512 ユニットにスレッドを増やすのではなく、余った SMT 容量で AMX-INT8 タイルを動かし（決定論のため bit-identical な AVX-512 VNNI twin 経路と併用）、速度を得ることです。
+
+**upstream エンジンとの実測速度**
+
+同じテスト用 VPS（2 スレッド、512x512、seed 77、Q8_0 DiT + q6_K テキスト）、upstream 元の `sd-cli` vs 本フォークの `att32` `sd-cli`。順次・交互実行で、ホスト負荷により変動します。
+
+| ステップ | upstream 元 (sample / wall) | 本フォーク att32 (sample / wall) | 倍率 (sample / wall) |
+|---|---:|---:|---:|
+| 1 | 26.18–27.76 秒 / 28.17–29.56 秒 | **4.68–4.87 秒 / 5.44–5.77 秒** | **約 5.6× / 約 5.1×** |
+| 4 | 100.40 秒 / 102.11 秒 | **12.90 秒 / 13.71 秒** | **約 7.8× / 約 7.4×** |
+
+upstream 元はこの作業開始時の未修正エンジンです。高速化は fast-block int8/AMX 経路、Q8 fast matmul、attention/VAE fusion、pageout によるものです。比較は両側とも同じ Q8+q6 モデルで行いました。
+
+**RAM 使用量と pageout 最適化**
+
+元の anima-cpu の既定は Anima Q4 + Qwen3 q4 ですが、本フォークの既定は画質の忠実度のため **Anima Q8_0 + Qwen3 q6_K** を使います。この変更で DiT の重みと fast-block int8 キャッシュが大きくなり RAM 使用量が増えます。`att32` はキャッシュ構築後に不要になった元の mmap 重みページを解放し、CLI peak RSS **3677 → 2665MB**、WebUI q6_K `sd-server` RSS **4486 → 3733MB** に減らしました。出力は bit-identical で速度損失は観測されていません。この最適化後も Q8+q6 既定は元の upstream Q4+q4 基準（元のエンジン peak RSS 約 1.43GB）より多く使います。これは高精度な既定値のコストで、リークではありません。
+
+---
+
 **バージョン: v1.5**（[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
 
 GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima のイラストを生成するための手順とスクリプトです。

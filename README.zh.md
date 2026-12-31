@@ -2,6 +2,50 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | 简体中文
 
+## 本 fork 的独立工作
+
+这是基于 [sepiablue-ai/anima-cpu](https://github.com/sepiablue-ai/anima-cpu) upstream **v1.5** 的个人 fork。以下为 upstream 文档；WebUI 加入了少量 fork 修改，引擎工作以参考补丁和文档公开。
+
+**目的**
+
+- 在可用英特尔 **AVX/AVX-512 与 AMX** 的纯 CPU 环境（测试 VPS）中，无 GPU 地把 Anima Turbo v1.1 以确定性加速方式实用化运行。
+- 为 fast-block 引擎加入 AMX-INT8 DiT 路径、与 AMX bit-identical 的 AVX-512 twin 内核、attention/VAE fusion 和 Q8_0 GGUF 支持，并与真正的 BF16 DiT + BF16 文本基准比较。
+- 在不损失速度和画质的前提下减少 RAM：`att32` 在构建 fast-block int8 缓存后，用 `madvise(MADV_PAGEOUT)` 释放不再需要的原 mmap 权重页。512x512 1step CLI 的 peak RSS 从 **3677 → 2665MB** 降至，输出 bit-identical；WebUI 的 q6_K `sd-server` RSS 从 **4486 → 3733MB** 降至。
+- 让 WebUI 可选择文本编码器（Settings → Engine → Text encoder），并评估 Qwen3-0.6B 量化。默认 q6_K，最高画质可选 BF16（1step 多提示平均 **+1.65dB**，RAM **+675MB**，测试中无速度损失）。
+
+**包含内容**
+
+- `webui/`: 文本编码器下拉框、自动优先级 `q6_K → BF16 → q4`、q8 prefetch 等
+- `patches/independent/stable-diffusion-att32.patch`, `patches/independent/ggml-att32.patch`: 面向 `sepiablue-ai/stable-diffusion.cpp` 的 `anima-lowmem` 分支（base `8ce5f18e5bd9`）与 `leejet/ggml`（`5db9ef6`）的参考补丁。应用与构建步骤见 `patches/independent/README.md`
+- `docs/independent-amx-q8.md`: 测量结果、精度实验和注意事项
+
+**范围与注意**
+
+- 不包含模型和二进制文件；模型与 upstream 许可证保持不变。
+- 引擎补丁面向旧 `anima-lowmem` 基准，不是 upstream v1.5 的新分支。upstream v1.5 新增了 `--fast`，本 fork 的自定义构建没有 `--fast`。混用前需要 rebase 并重新验证。
+- 下方的 upstream `install.sh` 与 v1.5 文档仍是安装正常 upstream 版本的正式步骤。
+
+**为什么利用 Intel SMT 和 AMX**
+
+测试 VPS 提供 2 个物理核心 × SMT2 = 4 个逻辑 CPU。`-t 2` 生成器只使用 2 个 worker 线程，因此同核心的兄弟逻辑 CPU 大多空闲。在支持 AMX 的英特尔 CPU 上，AMX TMUL 是与 AVX-512 FMA 路径不同的执行单元：在我们的微基准中，一个兄弟线程的 AVX-512 循环保持约 100%，同时另一个兄弟线程的 AMX-INT8 保持约 96%。本 fork 的目标不是向同一个 AVX-512 单元增加线程，而是利用空闲的 SMT 容量运行 AMX-INT8 tile（配合 bit-identical 的 AVX-512 VNNI twin 路径以保证确定性）来获得速度。
+
+**与 upstream 引擎的实测速度**
+
+同一测试 VPS（2 线程、512x512、seed 77、Q8_0 DiT + q6_K 文本），upstream 原版 `sd-cli` 对比本 fork 的 `att32` `sd-cli`。顺序交替运行，受主机负载影响。
+
+| 步数 | upstream 原版 (sample / wall) | 本 fork att32 (sample / wall) | 倍数 (sample / wall) |
+|---|---:|---:|---:|
+| 1 | 26.18–27.76 秒 / 28.17–29.56 秒 | **4.68–4.87 秒 / 5.44–5.77 秒** | **约 5.6× / 约 5.1×** |
+| 4 | 100.40 秒 / 102.11 秒 | **12.90 秒 / 13.71 秒** | **约 7.8× / 约 7.4×** |
+
+upstream 原版是开展这项工作时原有的未修改引擎；本 fork 的提速来自 fast-block int8/AMX 路径、Q8 fast matmul、attention/VAE fusion 和 pageout。比较时两侧使用相同的 Q8+q6 模型。
+
+**RAM 消耗与 pageout 优化**
+
+原 anima-cpu 的默认设置是 Anima Q4 + Qwen3 q4，而本 fork 的默认设置为获得更高的画面保真度使用 **Anima Q8_0 + Qwen3 q6_K**，这会因更大的 DiT 权重和 fast-block int8 缓存而增加内存使用。为抵消这一点，`att32` 在构建缓存后释放不再使用的原 mmap 权重页：CLI peak RSS **3677 → 2665MB**、WebUI q6_K `sd-server` RSS **4486 → 3733MB**，输出 bit-identical 且未观察到速度损失。即使经过该优化，Q8+q6 默认配置仍比原 upstream Q4+q4 基准（原引擎 peak RSS 约 1.43GB）占用更多内存；这是更高精度默认值的代价，不是泄漏。
+
+---
+
 **版本：v1.5**（[更新日志](#更新日志)；与模型版本 Anima Turbo v1.1 无关）
 
 用于在无 GPU 的纯 CPU 环境（例如约 1.1 GB 可用内存的 Muse VM）上生成 Anima 插画的步骤与脚本。
