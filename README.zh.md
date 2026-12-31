@@ -1,6 +1,6 @@
 # anima-cpu
 
-[日本語](README.md) | [English](README.en.md) | 简体中文
+[English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | 简体中文
 
 **版本：v1.5**（[更新日志](#更新日志)；与模型版本 Anima Turbo v1.1 无关）
 

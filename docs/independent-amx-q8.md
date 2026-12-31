@@ -1,0 +1,99 @@
+# Independent work: AMX/AVX-512 acceleration, Q8_0, and memory pageout
+
+This document summarizes the independent experiments in this fork. They were run
+on a CPU-only Intel Xeon Platinum 8488C (Sapphire Rapids, AMX-INT8 + AVX-512
+VNNI), 2 threads, 15 GB RAM. Host CPU load varied between runs; timing numbers are
+representative rather than exact. No model weights or binaries are distributed
+here.
+
+## Goals
+
+1. Make Anima Turbo v1.1 faster on the CPU with AMX-INT8 and AVX-512 VNNI while
+   preserving deterministic behavior and quality.
+2. Support Q8_0 DiT weights and measure how close the result is to the BF16 model.
+3. Reduce RAM without giving up speed or image quality.
+4. Make the text encoder selectable in the WebUI and evaluate Qwen3-0.6B
+   quantizations against a true BF16 text reference.
+5. Record what worked, what did not, and how to reproduce it.
+
+## Engine changes (patches/independent)
+
+Our work started from the upstream fast engine and extends it:
+
+- AMX-INT8 path for the DiT fast-block with 2x2 tiling and four scale-block
+  handling; AVX-512 VNNI twin kernel for int8 multiplication. The twin kernel
+  produces bit-identical results to the AMX path, so mixed-thread scheduling is
+  deterministic (`SD_AMX_*` switches were used during development).
+- Attention fusion: BF16 QK/PV GEMM tile fusion, four-row fast-exp softmax, and
+  fused VAE convolution/up2x/epilogue paths.
+- Q8_0 GGUF support: Q8 weights are converted to the fast-block int8 cache and
+  routed through the fast matmul path (`att27`-`att29`).
+- Exact Q8_0 AMX-INT8 kernel following the design of audio.cpp PR #1677
+  (Q8_0 activation quantization, 16-row x 1-block packing, `tdpbssd`, block
+  scales, dynamic atomic job split). It is opt-in (`SD_Q8_AMX=1`) and matches the
+  AVX-512 VNNI path: 512x512 1-step PSNR 42.13 vs original Q8 and 39.77 vs BF16
+  reference. Its compute time was within host noise of VNNI, so it is not enabled
+  by default (`SD_Q8_VNNI=1` forces VNNI).
+- Optional quality knobs retained as opt-ins: `SD_WQ_K64=1` (per-64 weight scale),
+  `SD_FAST_BLOCK=0` (disable fast-block).
+- **No-loss pageout (`att32`)**: after `amxd::weights()` builds the int8 tile
+  cache (`B`, `DS`, `WX`), the original mmap weight pages are no longer needed by
+  the fast-block path. We call `madvise(MADV_PAGEOUT)` on those pages. This is on
+  by default; `SD_WQ_PAGEOUT=0` disables it.
+  - CLI 512x512 1-step, Q8 DiT + q6_K text: peak RSS **3677 -> 2665 MB (-1012 MB)**,
+    peak PSS 3673 -> 2662 MB. Output was bit-identical (mse 0) with and without
+    pageout; wall times were within host noise.
+  - WebUI with Q8 DiT + q6_K text: `sd-server` RSS **4486 -> 3733 MB (-753 MB)**;
+    three generated jobs completed normally.
+  - The same pageout is safe for the Q4 DiT path (Q4 + q4 text output was also
+    mse 0 with pageout on/off).
+
+## Precision observations
+
+Reference: original engine with BF16 DiT (`anima-turbo-v1.1-bf16.gguf`) and BF16
+text encoder (`qwen_3_06b_base.safetensors`).
+
+- 512x512 1-step, seed 42 prompt test, DiT ladder with BF16 text:
+  fast-block base 38.86 dB, `SD_WQ_K64=1` 39.66 dB, fast-block off quality mode
+  41.48 dB (about 2.4x slower). The dominant residual loss in fast-block is the
+  per-256 activation quantization; a full per-32 kernel redesign was assessed as
+  high effort/low ROI.
+- Text encoder quantization (absolute BF16 reference, 512x512 1-step seed 42):
+  q4 34.57 dB, q6_K 35.40 dB, Q8_0 33.97 dB (worse than q4), BF16 39.62 dB.
+  The result is not monotonic in bit width because image quality is sensitive to
+  the direction of hidden-state errors, not only weight error magnitude.
+- Multi-prompt validation (3 prompts, seed 77, 512x512):
+  - 1-step: BF16 text average 36.60 dB / MSE 15.46 vs q6_K text average
+    34.95 dB / MSE 28.54. BF16 text is +1.65 dB with 1.85x lower MSE, at
+    +675 MB RAM and no measurable speed difference.
+  - 4-step: average PSNR 19.04 vs 18.92 dB, but q6_K MSE was 1332.3 vs 906.8
+    (+47%) and prompt 2 drifted strongly (19.53 -> 13.49 dB). 4-step pixel
+    metrics are chaotic; 1-step multi-prompt is the more stable comparison.
+  - Decision: keep q6_K as the default light-weight text encoder; BF16 remains
+    selectable in the WebUI for maximum fidelity.
+- Lower-bit text encoder candidates from mradermacher/Qwen3-0.6B-Base-GGUF and
+  unsloth/Qwen3-0.6B-GGUF (instruct) were tested. Q3_K_L looked better at one
+  1-step prompt (36.84 dB) but lost at 4-step (17.55 vs 18.83 dB for base q6_K).
+  Unsloth (instruct) also lost at 4-step. No lower-bit candidate consistently beat
+  base q6_K.
+
+## WebUI additions
+
+The fork WebUI adds a **Text encoder** dropdown under Settings -> Engine:
+
+- Auto (default priority): `qwen3-q6_K.gguf`, then
+  `qwen_3_06b_base.safetensors`, then `qwen3-q4.gguf`.
+- Explicit choice among Qwen text encoder files found in `ANIMA_HOME`.
+- The choice is stored as `llm` in `webui/settings.json`; the engine restarts with
+  `--llm <file>` on the next generation.
+- Changes are in `webui/app/config.py`, `webui/app/engine.py`, `webui/server.py`,
+  and `webui/static/js/dialogs.js` / `en.js`.
+
+## WebUI notes
+
+- Q6_K default auto selection with pageout measured `sd-server` RSS about
+  3.7 GB (Q8 DiT + q6_K text); upstream initial low-memory Q4 baseline measured
+  about 1.4 GB RSS in the original engine. The increase is the Q8 model plus the
+  fast-block int8 cache, not a leak.
+- The WebUI server requires its normal login token for authenticated POSTs; the
+  `llms` list is exposed in `/api/state`.

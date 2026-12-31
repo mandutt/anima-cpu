@@ -55,6 +55,7 @@ export const openSettings = panel((which) => {
       line('nice', '譲る度合い', slider(s('nice'), { min: 0, max: 19 }), '大きいほど、ほかのプログラムを優先します'),
       line('keep_alive', 'モデルを残す時間', select(s('keep_alive'), [[-1, t('自動(メモリに余裕があれば 10 分)')], [0, t('描き終わったらすぐ手放す')], [5, t('{n}分', { n: 5 })], [10, t('{n}分', { n: 10 })], [30, t('{n}分', { n: 30 })], [120, t('{n}分', { n: 120 })], [1440, t('ずっと')]]), '残しておくと、次の 1 枚がすぐ始まります'),
       server.v.models.length > 1 ? line('model', 'モデル', select(s('model'), server.v.models.map((m) => [m, m]))) : row(t('モデル'), h('span.dim', settings.v.model)),
+      line('llm', 'テキストエンコーダ', select(s('llm'), [['', t('自動')], ...server.v.llms.map((m) => [m, m])]), 'プロンプトを画像の条件に変えるテキストモデル。変えると次の絵からエンジンが再起動します'),
       line('decoder', '画像への変換', segmented(s('decoder'), [['tae', t('軽い')], ['vae', t('高画質')]]), '高画質は線がわずかにきれいになりますが、832×1216 ではメモリを約 8.5 GB 使い、時間も長くかかります(Ryzen AI Max+ 395 で約 13 秒増)'),
       line('tiling', '変換を分割する', toggle(s('tiling')), 'sd-cli の --vae-tiling。切っていても、メモリが足りないときは自動で分割します'),
       h('h4', t('sd-cli の環境変数と同じもの')),

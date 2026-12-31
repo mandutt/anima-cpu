@@ -109,7 +109,10 @@ class Engine:
             env["SD_FA_BF16"] = "0"
         if not c["trim_text"]:
             env["SD_ANIMA_TRIM_TEXT"] = "0"
-        args = ["--diffusion-model", c["model"], "--llm", "qwen3-q4.gguf", "--vae", "vae.safetensors",
+        llm = c["llm"]
+        if not llm or not (c.home / llm).is_file():
+            llm = next((x for x in ("qwen3-q6_K.gguf", "qwen_3_06b_base.safetensors", "qwen3-q4.gguf") if (c.home / x).is_file()), "qwen3-q4.gguf")
+        args = ["--diffusion-model", c["model"], "--llm", llm, "--vae", "vae.safetensors",
                 "--lora-model-dir", "loras", "--mmap", "--attn-type", "flash"]
         if c["decoder"] == "tae":
             args += ["--taesd", "taew.safetensors"]
@@ -129,6 +132,12 @@ class Engine:
             return
         await self.stop()
         self._set("starting")
+        # q8 prefetch: ask the kernel to read the model file ahead of the first picture
+        try:
+            with open(self.config.home / self.config["model"], "rb") as _m:
+                os.posix_fadvise(_m.fileno(), 0, 0, os.POSIX_FADV_WILLNEED)
+        except (AttributeError, OSError):
+            pass
         (self.config.refs / "cache").mkdir(parents=True, exist_ok=True)
         args, env, nice, *_ = key
         self.lines.clear()

@@ -121,7 +121,7 @@ class App:
     # --- answers ---
     def state(self) -> dict:
         c = self.config
-        return {"version": self.version, "missing": c.missing(), "models": c.models(), "settings": c.values,
+        return {"version": self.version, "missing": c.missing(), "models": c.models(), "llms": c.llms(), "settings": c.values,
                 "defaults": cfg.DEFAULTS, "snapref": c.snapref.is_file(), "fast": c.fast_available,
                 "fields": {k: list(v[1:]) for k, v in FIELDS.items()}, "loras": self.loras.list(), "presets": self.presets,
                 "computer": self.monitor.about(), "wildcards": self.wildcards(),

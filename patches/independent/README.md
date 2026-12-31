@@ -1,0 +1,48 @@
+# Independent engine patches (att32)
+
+These patches are the independent work of this fork, provided as reference material.
+They are **not** part of upstream `sepiablue-ai/anima-cpu` v1.5 and are not a drop-in
+replacement for its released `sd-cli`/`sd-server` binaries.
+
+## Targets
+
+- `stable-diffusion-att32.patch` — applies to the super project at
+  `sepiablue-ai/stable-diffusion.cpp`, branch `anima-lowmem`, base commit
+  `8ce5f18e5bd9` (files: `src/core/cpu/conv_block.cpp`,
+  `src/core/ggml_extend.cpp`, `src/model/vae/tae.hpp`).
+- `ggml-att32.patch` — applies inside the `ggml/` submodule at `leejet/ggml`
+  base commit `5db9ef6` (the exact submodule revision of that base).
+
+These patches intentionally exclude internal experiment logs and status files.
+
+## Apply and build
+
+```sh
+git clone https://github.com/mandutt/anima-cpu.git
+git clone -b anima-lowmem https://github.com/sepiablue-ai/stable-diffusion.cpp sd
+cd sd
+git checkout 8ce5f18e5bd9
+git submodule update --init --recursive
+git -C ggml checkout 5db9ef6
+
+git -C ggml apply ../anima-cpu/patches/independent/ggml-att32.patch
+git apply ../anima-cpu/patches/independent/stable-diffusion-att32.patch
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_NATIVE=ON -DGGML_LLAMAFILE=ON -DGGML_OPENMP=ON \
+  -DSD_BUILD_SHARED_LIBS=OFF
+cmake --build build --target sd-cli sd-server -j 4
+```
+
+Paths in `git apply` are relative to wherever you cloned `anima-cpu`; use absolute
+paths if the clones are not siblings. The build flags above are the ones used for
+the reported measurements on an Intel Xeon Platinum 8488C (Sapphire Rapids,
+AMX-INT8 + AVX-512 VNNI) with GCC and CMake in Release mode.
+
+## Compatibility note
+
+The patches were developed on commit `8ce5f18e5bd9` of `anima-lowmem`. Upstream
+v1.5 moved to newer branches (`anima-lowmem-8`) and added `--fast` and other
+changes; the patches may conflict with it. Rebase and re-verify before using them
+with v1.5. The fork's WebUI changes are independent of these engine patches and
+run on the upstream v1.5 WebUI code.

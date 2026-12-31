@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO / "tools"))  # convert_lora.py is shared with the co
 DEFAULTS = {
     # engine
     "model": "anima-q4.gguf",
+    "llm": "",                  # text encoder file name; empty: auto (q6_K, BF16, q4)
     "decoder": "tae",           # tae: the tiny VAE (fast), vae: the full one
     "tiling": False,            # convert in tiles always; otherwise only where memory is short
     "threads": 0,               # 0: sd.cpp chooses (the physical cores)
@@ -127,8 +128,8 @@ class Config:
                 if str(p) not in dirs:
                     dirs.append(str(p))
             value = dirs
-        if key == "model" and (os.sep in value or value.startswith(".")):
-            raise ValueError("model: expected a file name")
+        if key in ("model", "llm") and (os.sep in value or value.startswith(".")):
+            raise ValueError(f"{key}: expected a file name")
         return value
 
     def update(self, changes: dict) -> None:
@@ -142,6 +143,12 @@ class Config:
         return sorted(p.name for p in self.home.iterdir()
                       if p.suffix in (".gguf", ".safetensors") and not other.search(p.name)
                       and p.stat().st_size > 300_000_000)
+
+    def llms(self) -> list[str]:
+        """Text encoders in ANIMA_HOME: Qwen GGUF / safetensors files."""
+        return sorted(p.name for p in self.home.iterdir()
+                      if p.suffix in (".gguf", ".safetensors") and re.search(r"qwen", p.name, re.I)
+                      and p.is_file() and p.stat().st_size > 100_000_000)
 
     def missing(self) -> list[str]:
         need = ["bin-lowmem/sd-server", "bin-lowmem/sd-cli", "qwen3-q4.gguf", "vae.safetensors", "taew.safetensors"]
