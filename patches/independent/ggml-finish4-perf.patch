@@ -1,5 +1,5 @@
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
-index d971fa9..b30fe9a 100644
+index d971fa9..53d34c4 100644
 --- a/src/ggml-cpu/fast/dit-block.cpp
 +++ b/src/ggml-cpu/fast/dit-block.cpp
 @@ -3,6 +3,7 @@
@@ -28,7 +28,34 @@ index d971fa9..b30fe9a 100644
          unsigned lo = 0, hi = 0;
          __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0));
          const unsigned long long xcr0 = ((unsigned long long) hi << 32) | lo;
-@@ -616,8 +617,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
+@@ -572,19 +573,23 @@ inline const wi8 * weights(const ggml_tensor * w) {
+     return o;
+ }
+ 
+-struct acache { const void * key = nullptr; int nb = 0, done = 0; std::vector<int8_t> buf; };
++struct acache { const void * key = nullptr; int nb = 0, done = 0, start = 0; std::vector<int8_t> buf; };
+ inline acache & ac() { static thread_local acache c; return c; }
+-inline void cache_clear() { acache & c = ac(); c.key = nullptr; c.nb = 0; c.done = 0; }
++inline void cache_clear() { acache & c = ac(); c.key = nullptr; c.nb = 0; c.done = 0; c.start = 0; }
+ 
+ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile) {
+     acache & c = ac();
+     if (c.key != (const void *) act || c.nb != nb) {
+-        c.key = (const void *) act; c.nb = nb; c.done = 0;
++        c.key = (const void *) act; c.nb = nb; c.done = tile; c.start = tile;
+         c.buf.clear();
+     }
+     const double t0d = now_ms();
+     const int kt = nb * 4;
+     const size_t per_tile = (size_t) 2 * kt * 1024;
++    if (tile < c.start) {
++        c.start = tile;
++        if (c.done > tile) c.done = tile;
++    }
+     if (tile >= c.done) {
+         if (c.buf.size() < (size_t) (tile + 1) * per_tile) c.buf.resize((size_t) (tile + 1) * per_tile);
+         const __m512i x80 = _mm512_set1_epi8((char) 0x80);
+@@ -616,8 +621,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
  
  inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -41,7 +68,7 @@ index d971fa9..b30fe9a 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -789,8 +792,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
+@@ -789,8 +796,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
  
  inline void multiply64(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -54,7 +81,7 @@ index d971fa9..b30fe9a 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -2183,8 +2188,8 @@ struct plan {
+@@ -2183,8 +2192,8 @@ struct plan {
          const int64_t         r0 = step * O_ROWS;
          const int             n  = (int) std::min<int64_t>(O_ROWS, D - r0);
          const float *         g  = (const float *) a.gate->data + r0;
@@ -65,7 +92,7 @@ index d971fa9..b30fe9a 100644
          {
  #ifdef SD_DIT_AMX
                  amxd::pscope _m(amxd::prof().m_out);
-@@ -2197,17 +2202,15 @@ struct plan {
+@@ -2197,17 +2206,15 @@ struct plan {
                  if (c0 >= N) break;
                  float * f = F + (size_t) (t - t0) * O_ROWS * NC + 16 * z;
                  lora_up_add(L, d_out, t, z, r0, n, f);
@@ -91,7 +118,7 @@ index d971fa9..b30fe9a 100644
                      }
                  }
              }
-@@ -2333,6 +2336,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
+@@ -2333,6 +2340,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
          in % QK_K || w->nb[0] != ggml_type_size(w->type)) {
          return false;
      }
