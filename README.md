@@ -2,7 +2,7 @@
 
 日本語 | [English](README.en.md) | [简体中文](README.zh.md)
 
-**バージョン: v1.5.1**（[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
+**バージョン: v1.6**（[変更履歴](#変更履歴)。モデルの Anima Turbo v1.1 とは別の番号）
 
 GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima のイラストを生成するための手順とスクリプトです。
 
@@ -30,6 +30,7 @@ GPUなしのCPU環境（Muse VMなど、空きメモリ約1.1GB）で Anima の�
 - **LoRAなしで、参照画像1枚からキャラを再現**（[SnapRef](https://github.com/ArcAnima/SnapRef) v3 を sd.cpp に移植。`-r 画像 --snapref snapref_v3.safetensors`）。同じ参照画像の2枚目からは、保存した解析結果を使うので短くなる（Muse 実測：v1.2 832×1216 二段階で 3分45秒 → 3分11秒、v1.1 512×512 混雑時で 3分15秒 → 2分38秒）
 - **絵を1画素も変えずに速く描く高速エンジン**（AVX-512 VNNI のある CPU 用。832×1216 の実測で、Muse は 23〜27%、Ryzen AI Max+ 395 は約50%の短縮。v1.3 から配布版の sd-cli に入っていて、設定はいらない。[下の説明](#高速エンジンavx-512)）
 - **大きい絵を速く描く高速モード**（`--fast`。Muse の 832×1216 で 37〜39% 短い。v1.5 から。[下の説明](#高速モード--fastv15-から)）
+- **大きい絵の線をきれいにする高画質モード**（時間は通常の約2倍。v1.6 から。[下の説明](#高画質モードv16-から)）
 - **ブラウザで描いて、見て、探せる WebUI**（パソコン向け。`webui.sh` で起動し、追加のインストールは不要。[下の説明](#webui)）
 
 ## 高速モード（`--fast`、v1.5 から）
@@ -55,6 +56,36 @@ Muse の実測（2026-12-31、AMD EPYC 9D25、4ステップ、`-t 2`、seed 42�
 - 98万画素より小さい絵では、自動で通常モードになる。どちらで描いたかは、最後の行の `832x1216 fast` か `normal` で分かる。
 - 目の色をプロンプトに書かないと、茶色になりやすい。
 - 専有メモリの増え方は、Muse の実測で最大 46 MB。
+
+## 高画質モード（v1.6 から）
+
+832×1216 の絵の線を、通常の二段階生成よりきれいにする。時間は通常の約2倍かかる。半分の大きさで4ステップ描き、高速モードと同じ Steppe で2倍に拡大してから、仕上げを4ステップ描く（通常の仕上げは1ステップ）。
+
+エージェントには「高画質で描いて」と頼む。自分で実行するときは、モデルのあるフォルダ（`~/anima`）で次のように指定する。
+
+```sh
+bin-lowmem/sd-cli （いつもの指定） -W 416 -H 608 --steps 4 \
+  --hires --hires-width 832 --hires-height 1216 \
+  --hires-upscaler steppe-wan21 --hires-upscalers-dir . \
+  --hires-sigmas 0.8,0.6,0.4,0.2,0.0 -o outputs/hq.png
+```
+
+Muse の実測（AMD EPYC 9D25、`-t 2`、各1回。※ のほかは 2027-01-02）:
+
+| 条件（832×1216） | 通常（二段階） | 高画質 | 時間 |
+|---|---:|---:|---:|
+| t2i・1人、上半身 | 110.3秒 | 250.7秒 | 2.27倍 |
+| t2i・3人、全身 | 137.0秒 | 267.7秒 | 1.95倍 |
+| キャラLoRA | 126.6秒 ※ | 276.6秒 | 2.18倍 |
+| SnapRef（新しい参照画像） | 140.6秒 ※ | 305.6秒 | 2.17倍 |
+
+※ 通常の時間は別の日に測った。キャラLoRA は 2026-12-31 の v1.5、SnapRef は 2027-01-01 の v1.5.1 公開前のビルド。どちらも高画質と同じプロンプトとシードで、CPU も同じ種類。
+
+- 構図は通常モードとほぼ同じだが、色や小物など、絵の中身も少し変わる。
+- 手や腕の崩れがなくなるわけではない。
+- 専有メモリの最大は、Muse の実測で通常より 28〜33 MB 多い。
+- 最後の行の表示は、通常モードと同じ `832x1216 normal`。
+- WebUI からは、まだ使えない。
 
 ## v1.2 と v1.3 の比較（832×1216 二段階生成、Muse 実測、2026-12-29）
 
@@ -147,7 +178,7 @@ git -C ~/anima-cpu pull
 bash ~/anima-cpu/install.sh
 ```
 
-- 新しくなったものだけを取り直す。v1.2 から v1.3 では sd-cli（約36MB）だけで、モデル・LoRA・描いた絵はそのまま残る。v1.4 から v1.5 では、sd-cli（約39MB）と、高速モード用の拡大モデル（39MB）だけ。v1.5 から v1.5.1 では、sd-cli（約39MB）だけ。
+- 新しくなったものだけを取り直す。v1.2 から v1.3 では sd-cli（約36MB）だけで、モデル・LoRA・描いた絵はそのまま残る。v1.4 から v1.5 では、sd-cli（約39MB）と、高速モード用の拡大モデル（39MB）だけ。v1.5 から v1.5.1 では、sd-cli（約39MB）だけ。v1.5.1 から v1.6 では、取り直すものはない。
 - エージェントのスキルとして使う場合は、描く前に毎回この2つを実行する手順になっているので、自動で更新される。
 
 ### install.sh がすること
@@ -223,7 +254,7 @@ bash ~/anima-cpu/webui.sh
 | `vae.safetensors` | qwen_image_vae（243MB） | Comfy-Org/Qwen-Image |
 | `taew.safetensors` | TAEHV taew2_1（22MB、軽量VAE。フルVAE 179秒 → 初期27秒、v1.2 では512×512で約4秒・832×1216で約14秒） | madebyollin/taehv（GitHub） |
 | `snapref_v3.safetensors` | SnapRef v3 アダプタ（764MB、`--snapref` のときだけ） | 0ppxnhximxr/snapref-v3 |
-| `steppe-wan21.safetensors` | Steppe Wan2.1 20M（39MB、高速モード用の拡大モデル） | TensorForger/Steppe-Wan2.1 |
+| `steppe-wan21.safetensors` | Steppe Wan2.1 20M（39MB、高速モードと高画質モード用の拡大モデル） | TensorForger/Steppe-Wan2.1 |
 | `bin-lowmem/` | stable-diffusion.cpp `master-1239-786ac39` に SnapRef、低メモリ化、高速エンジンを加えた Linux x86_64 CPU版（下記） | sepiablue-ai/stable-diffusion.cpp（fork） |
 
 ### bin-lowmem/ の sd-cli について
@@ -235,6 +266,8 @@ v1.3 では、さらに高速エンジンの [patches/fast_engine.patch](patches
 v1.5 では、高速モードと顔の描き直し、AVX-VNNI のある CPU 用の [patches/avx_vnni_ggml.patch](patches/avx_vnni_ggml.patch)（`ggml` フォルダで、`fast_ggml.patch` の後に当てる）を加えた。sd.cpp 側のソースは、fork のブランチ [anima-lowmem-8](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-8) にある。
 
 v1.5.1 では、空きメモリが少ないときの動きを変えた（[変更履歴](#v1512027-01-01)）。sd.cpp 側のソースは、fork のブランチ [anima-lowmem-9](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-9) にある。`ggml` に当てるパッチは v1.5 と同じ。新しい参照画像を読むときの省メモリは、`SD_SNAPREF_DIRECT_CAPTURE=0` で切れる。
+
+v1.6 の sd-cli は、v1.5.1 と同じ（`anima-lowmem-9`）。高画質モードは、いまある機能の組み合わせで描く。
 
 ## ライセンス
 
@@ -258,6 +291,11 @@ Animaは CircleStone Labs Non-Commercial License。モデルと派生物（LoRA�
 - **AMD Ryzen AI Max+ 395（Ubuntu 24.04、2026-12-29）:** 高速エンジンと、v1.3 での WebUI を robustonian さんが確認済み。
 
 ## 変更履歴
+
+### v1.6（2027-01-02）
+
+- 832×1216 の絵の線をきれいにする高画質モードを追加。時間は通常の約2倍（Muse の実測で 110 → 251秒、137 → 268秒。各1回）。エージェントに「高画質で描いて」と頼むと使える（[くわしく](#高画質モードv16-から)）
+- sd-cli とモデルは v1.5.1 のまま。通常モードと高速モードの絵は変わらない
 
 ### v1.5.1（2027-01-01）
 
