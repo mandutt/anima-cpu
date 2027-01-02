@@ -1,5 +1,5 @@
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
-index d971fa9..53d34c4 100644
+index d971fa9..2615616 100644
 --- a/src/ggml-cpu/fast/dit-block.cpp
 +++ b/src/ggml-cpu/fast/dit-block.cpp
 @@ -3,6 +3,7 @@
@@ -19,7 +19,74 @@ index d971fa9..53d34c4 100644
  
  static_assert(ggml_fa_tile_config::Q == QT && ggml_fa_tile_config::KV == QT, "the rounding of attention depends on the tiles");
  
-@@ -169,7 +170,7 @@ inline bool avail() {
+@@ -149,11 +150,65 @@ inline void pin(int cpu) {
+     sched_setaffinity(0, sizeof s, &s);
+ }
+ 
++inline std::vector<int> siblings_of(int cpu) {
++    char path[128];
++    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
++    FILE * f = fopen(path, "r");
++    if (!f) return { cpu };
++    char buf[256];
++    if (!fgets(buf, sizeof buf, f)) { fclose(f); return { cpu }; }
++    fclose(f);
++    std::vector<int> r;
++    for (char * p = buf; *p;) {
++        while (*p == ' ' || *p == '\t' || *p == ',' || *p == '\n') p++;
++        if (!*p) break;
++        char * e = nullptr;
++        long a = strtol(p, &e, 10);
++        if (e == p) break;
++        p = e;
++        if (*p == '-') {
++            p++;
++            long b = strtol(p, &e, 10);
++            if (e == p) break;
++            p = e;
++            for (long x = a; x <= b && x < 8192; x++) r.push_back((int) x);
++        } else {
++            r.push_back((int) a);
++        }
++    }
++    if (r.empty()) r.push_back(cpu);
++    return r;
++}
++
+ inline std::vector<int> cpus() {
+     static const std::vector<int> v = []() {
+         cpu_set_t s; CPU_ZERO(&s); sched_getaffinity(0, sizeof s, &s);
++        std::vector<int> allowed;
++        for (int c = 0; c < CPU_SETSIZE; c++) if (CPU_ISSET(c, &s)) allowed.push_back(c);
++        // Return one logical CPU per physical core first, then their SMT siblings.
++        // This keeps ggml workers on distinct physical cores and AMX workers on siblings.
++        std::vector<std::vector<int>> groups;
++        std::vector<int> assigned(allowed.size(), 0);
++        for (size_t i = 0; i < allowed.size(); i++) {
++            if (assigned[i]) continue;
++            const std::vector<int> sib = siblings_of(allowed[i]);
++            std::vector<int> group;
++            for (size_t j = 0; j < allowed.size(); j++) {
++                if (assigned[j]) continue;
++                bool same = false;
++                for (int x : sib) if (x == allowed[j]) { same = true; break; }
++                if (same) { assigned[j] = 1; group.push_back(allowed[j]); }
++            }
++            if (group.empty()) { assigned[i] = 1; group.push_back(allowed[i]); }
++            std::sort(group.begin(), group.end());
++            groups.push_back(group);
++        }
++        std::sort(groups.begin(), groups.end(), [](const std::vector<int> & a, const std::vector<int> & b) { return a[0] < b[0]; });
+         std::vector<int> r;
+-        for (int c = 0; c < CPU_SETSIZE; c++) if (CPU_ISSET(c, &s)) r.push_back(c);
++        size_t maxn = 0;
++        for (const auto & g : groups) if (g.size() > maxn) maxn = g.size();
++        for (size_t d = 0; d < maxn; d++)
++            for (const auto & g : groups) if (d < g.size()) r.push_back(g[d]);
+         return r;
+     }();
+     return v;
+@@ -169,7 +224,7 @@ inline bool avail() {
      static const bool ok = []() {
          unsigned a = 0, b = 0, c = 0, d = 0;
          if (!__get_cpuid_count(7, 0, &a, &b, &c, &d)) return false;
@@ -28,7 +95,7 @@ index d971fa9..53d34c4 100644
          unsigned lo = 0, hi = 0;
          __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0));
          const unsigned long long xcr0 = ((unsigned long long) hi << 32) | lo;
-@@ -572,19 +573,23 @@ inline const wi8 * weights(const ggml_tensor * w) {
+@@ -572,19 +627,23 @@ inline const wi8 * weights(const ggml_tensor * w) {
      return o;
  }
  
@@ -55,7 +122,7 @@ index d971fa9..53d34c4 100644
      if (tile >= c.done) {
          if (c.buf.size() < (size_t) (tile + 1) * per_tile) c.buf.resize((size_t) (tile + 1) * per_tile);
          const __m512i x80 = _mm512_set1_epi8((char) 0x80);
-@@ -616,8 +621,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
+@@ -616,8 +675,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
  
  inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -68,7 +135,7 @@ index d971fa9..53d34c4 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -789,8 +796,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
+@@ -789,8 +850,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
  
  inline void multiply64(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -81,7 +148,7 @@ index d971fa9..53d34c4 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -2183,8 +2192,8 @@ struct plan {
+@@ -2183,8 +2246,8 @@ struct plan {
          const int64_t         r0 = step * O_ROWS;
          const int             n  = (int) std::min<int64_t>(O_ROWS, D - r0);
          const float *         g  = (const float *) a.gate->data + r0;
@@ -92,7 +159,7 @@ index d971fa9..53d34c4 100644
          {
  #ifdef SD_DIT_AMX
                  amxd::pscope _m(amxd::prof().m_out);
-@@ -2197,17 +2206,15 @@ struct plan {
+@@ -2197,17 +2260,15 @@ struct plan {
                  if (c0 >= N) break;
                  float * f = F + (size_t) (t - t0) * O_ROWS * NC + 16 * z;
                  lora_up_add(L, d_out, t, z, r0, n, f);
@@ -118,7 +185,7 @@ index d971fa9..53d34c4 100644
                      }
                  }
              }
-@@ -2333,6 +2340,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
+@@ -2333,6 +2394,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
          in % QK_K || w->nb[0] != ggml_type_size(w->type)) {
          return false;
      }
