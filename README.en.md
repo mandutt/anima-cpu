@@ -81,6 +81,16 @@ Measured on Muse (AMD EPYC 9D25, `-t 2`, one run each; on 2027-01-02 except wher
 
 \* These normal-mode times were measured on other days: the character LoRA with v1.5 on 2026-12-31, and SnapRef with a build from before the release of v1.5.1 on 2027-01-01. The prompt, the seed and the kind of CPU are the same as for high quality.
 
+Normal is on the left and high quality on the right. The same areas are enlarged on both sides, chosen where the difference is easy to see. The version used for the normal side is given under each picture (v1.5.1 where none is given).
+
+<img src="docs/images/muse_v16_high_quality_1_detective.jpg" width="720" alt="Normal and high quality compared (detective)">
+
+<img src="docs/images/muse_v16_high_quality_2_character_lora.jpg" width="720" alt="Normal and high quality compared (character LoRA)">
+
+<img src="docs/images/muse_v16_high_quality_3_snapref.jpg" width="720" alt="Normal and high quality compared (SnapRef)">
+
+<img src="docs/images/muse_v16_high_quality_4_three_girls.jpg" width="720" alt="Normal and high quality compared (three people)">
+
 - The composition is nearly that of the normal mode, but colours, small objects and other contents change a little.
 - Broken hands and arms can still appear.
 - On Muse the peak of anonymous memory was 28 to 33 MB higher than in the normal mode.

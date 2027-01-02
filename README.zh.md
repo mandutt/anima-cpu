@@ -81,6 +81,16 @@ Muse 实测（AMD EPYC 9D25，`-t 2`，各 1 次；除标有 ※ 的数值外，
 
 ※ 常规模式的这两个时间是在其他日期测得的：角色 LoRA 为 2026-12-31 的 v1.5，SnapRef 为 2027-01-01 的 v1.5.1 发布前构建。提示词、种子和 CPU 型号均与高画质相同。
 
+左侧为常规，右侧为高画质。两侧放大的是同一位置，选取的是差异较明显的部分。常规一侧所用的版本写在图片下方（未注明的为 v1.5.1）。
+
+<img src="docs/images/muse_v16_high_quality_1_detective.jpg" width="720" alt="常规与高画质对比（侦探）">
+
+<img src="docs/images/muse_v16_high_quality_2_character_lora.jpg" width="720" alt="常规与高画质对比（角色 LoRA）">
+
+<img src="docs/images/muse_v16_high_quality_3_snapref.jpg" width="720" alt="常规与高画质对比（SnapRef）">
+
+<img src="docs/images/muse_v16_high_quality_4_three_girls.jpg" width="720" alt="常规与高画质对比（3 人）">
+
 - 构图与常规模式基本相同，但颜色、小物件等内容也会略有变化。
 - 手和手臂仍可能画坏。
 - Muse 实测的峰值独占内存比常规模式多 28〜33 MB。

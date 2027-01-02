@@ -81,6 +81,16 @@ Muse の実測（AMD EPYC 9D25、`-t 2`、各1回。※ のほかは 2027-01-02�
 
 ※ 通常の時間は別の日に測った。キャラLoRA は 2026-12-31 の v1.5、SnapRef は 2027-01-01 の v1.5.1 公開前のビルド。どちらも高画質と同じプロンプトとシードで、CPU も同じ種類。
 
+左が通常、右が高画質。左右で同じ場所を拡大したもので、差が見えやすい場所を選んでいる。通常側の版は、画像の下に書いてある（書いていないものは v1.5.1）。
+
+<img src="docs/images/muse_v16_high_quality_1_detective.jpg" width="720" alt="通常と高画質の比較（探偵）">
+
+<img src="docs/images/muse_v16_high_quality_2_character_lora.jpg" width="720" alt="通常と高画質の比較（キャラLoRA）">
+
+<img src="docs/images/muse_v16_high_quality_3_snapref.jpg" width="720" alt="通常と高画質の比較（SnapRef）">
+
+<img src="docs/images/muse_v16_high_quality_4_three_girls.jpg" width="720" alt="通常と高画質の比較（3人）">
+
 - 構図は通常モードとほぼ同じだが、色や小物など、絵の中身も少し変わる。
 - 手や腕の崩れがなくなるわけではない。
 - 専有メモリの最大は、Muse の実測で通常より 28〜33 MB 多い。
