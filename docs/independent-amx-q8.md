@@ -126,7 +126,10 @@ tile instead of always decoding from tile 0. CPU affinity ordering reads
 and AMX workers use their SMT siblings. The fast-block INT8 weight cache is also
 persisted under `~/.cache/anima-wq` (`SD_WQ_CACHE_DIR` overrides,
 `SD_WQ_NOCACHE=1` disables), keyed by model file mapping path/offset/stat and
-weight shape; cache hits mmap the saved B/DS/WX buffers read-only.
+weight shape; cache hits mmap the saved B/DS/WX buffers read-only. In the main
+AMX INT8 `multiply()` path (two-token-half blocks, groups of four superblocks),
+the next superblock's AMX dp is issued before scaling the previous block with
+AVX-512 and stored afterwards, preserving the original group accumulation order.
 
 All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4
