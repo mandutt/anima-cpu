@@ -425,3 +425,36 @@ Compared by pixel (PNG files differ, as they are compressed differently), seed 7
 Another compiler may order additions differently, which moves details as in the sections above without lowering the quality.
 
 Not tried: machines other than those named here and in README.md, other compilers than GCC.
+
+## Muse VM baseline (published Q4_K_M, `anima-lowmem-8+`)
+
+Measured with `tools/bench_muse.py` (standard library only, foreground, one run at a time, alternating trials with 8 s rest).
+
+- **OS / Kernel:** `Linux-7.0.0-58-generic-x86_64-with-glibc2.39`
+- **CPU:** `AMD EPYC 9D25 126-Core Processor`
+- **`sd-cli`:** `stable-diffusion.cpp version anima-lowmem-8+, commit 9aeabbd`
+- **Models:**
+  - `anima-q4.gguf` (1320 MiB, SHA256 `709fceee`)
+  - `qwen3-q4.gguf` (366 MiB, SHA256 `7ba759e9`)
+  - `vae.safetensors` (242 MiB, SHA256 `a70580f0`)
+  - `taew.safetensors` (22 MiB, SHA256 `04766eac`)
+  - `snapref_v3.safetensors` (728 MiB, SHA256 `bb386052`)
+  - `steppe-wan21.safetensors` (37 MiB, SHA256 `5fc67dd2`)
+
+| Condition | n | Wall median (s) | Min (s) | Max (s) | VmHWM max (MiB) | RssAnon max (MiB) | RssFile max (MiB) | majflt max | steal% median |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `512_t2i` | 3 | 46.6 | 45.1 | 60.7 | 1228 | 160 | 1133 | 565 | 0.8 |
+| `512_snapref_cold` | 3 | 79.5 | 77.1 | 79.6 | 2074 | 833 | 1339 | 861 | 1.1 |
+| `512_snapref_warm` | 3 | 54.9 | 54.4 | 55.1 | 1526 | 198 | 1360 | 289 | 1.0 |
+| `832_fast_noface` | 3 | 53.8 | 53.6 | 54.0 | 1233 | 493 | 1133 | 281 | 0.9 |
+| `832_fast_face` | 3 | 54.2 | 53.9 | 55.7 | 1674 | 513 | 1167 | 437 | 0.8 |
+| `832_fast_full_noface` | 3 | 54.0 | 53.4 | 55.5 | 1230 | 494 | 1133 | 269 | 0.9 |
+| `832_fast_full_face` | 3 | 65.1 | 63.7 | 66.3 | 1675 | 511 | 1285 | 991 | 0.9 |
+
+### Notes on memory & face fix
+
+- `RssAnon` separates anonymous (OOM-relevant) heap memory from reclaimable `mmap` cache (`RssFile`).
+- `steal%` is measured from `/proc/stat` across each run to separate host contention from model/engine cost.
+- **Face fix peak RSS overhead (`--fast`)**: On the `upper body` prompt where face fix did **not** trigger (pixel SHA256 identical: `4327f8f7`), removing `--no-face-fix` still raised `VmHWM` from `1233 → 1674 MiB` (`+441 MiB`, wall time `53.8 → 54.2 s`). On the `full body` prompt where face fix **did** trigger (`922b9e8f → 72549870`), time increased by `+11.1 s` (`54.0 → 65.1 s`), `VmHWM` rose to `1675 MiB` (`+445 MiB`), and `majflt` jumped `269 → 991`. The RSS jump comes from keeping the diffusion model (about 1.3 GB, mmap) loaded until the face check, so it overlaps with VAE decoding. Most of it is file-backed: RssAnon rises by only about 20 MiB.
+- **SnapRef cold vs warm**: First-run cache creation (`512_snapref_cold`) took `79.5 s` / `VmHWM 2074 MiB` / `RssAnon 833 MiB`; reusing the cache (`512_snapref_warm`) dropped to `54.9 s` / `VmHWM 1526 MiB` / `RssAnon 198 MiB` (`-24.6 s`, `RssAnon -635 MiB`).
+- **Determinism**: All 7 conditions produced identical pixel SHA256 across all 3 trials (`steal%` median `0.8–1.1%`).

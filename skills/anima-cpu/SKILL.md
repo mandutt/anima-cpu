@@ -54,7 +54,7 @@ bin-lowmem/sd-cli --diffusion-model anima-q4.gguf --llm qwen3-q4.gguf \
   while busy, an image with one took 2 min 40 s. Before starting, tell the user the
   range, and that your replies will be slow until it finishes: you run on the same CPU.
 - **Run it in the foreground and wait.** On Muse a process left in the background may stop when you end your turn.
-- **Size.** 512×512 with 4 steps by default. For better quality, `-W 512 -H 768 --steps 8`. Never go below the pixel count of 512×512 (`-W 416 -H 640`, for a full body, is just above it).
+- **Size.** 512×512 with 4 steps by default. For a little more detail at a small size, `-W 512 -H 768 --steps 8`. Never go below the pixel count of 512×512 (`-W 416 -H 640`, for a full body, is just above it).
 - **Large images: two stages.** For anything of about 0.8 megapixels or more, such as 832×1216, use this whole command:
 
   ```sh
@@ -70,6 +70,7 @@ bin-lowmem/sd-cli --diffusion-model anima-q4.gguf --llm qwen3-q4.gguf \
   It draws 4 steps at half the width and height and finishes with 1 step at full size. For another size, give half of it
   to `-W` / `-H`, both multiples of 16, and stay near or above the pixel count of 416×608. On Muse, 832×1216 took about
   2 to 4 min (up to about 5 min when the VM is busy). Works with SnapRef (section 4).
+- **High quality, when the user asks for it (高画質で描いて, 丁寧に描いて).** Checked at 832×1216; use that size unless they give another. Use the two-stage command above, with `--hires-sigmas 0.8,0.0` replaced by `--hires-upscaler steppe-wan21 --hires-upscalers-dir . --hires-sigmas 0.8,0.6,0.4,0.2,0.0`. Lines come out cleaner; about twice the normal time (4 to 5 min on Muse, longer when the VM is busy). The last line still says `normal`.
 - **Large images, when the user wants them fast.** `--fast` takes 20 to 40% less time (about 1 min 20 s to 2 min 30 s for
   832×1216 on Muse). The image differs from the two-stage one and shows a little less detail. Small faces are found and
   redrawn, up to two, about 16 s each. Never put `--hires` in the same command; `-W` / `-H` are the final size:

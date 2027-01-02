@@ -4,7 +4,7 @@
 
 ## Independent work in this fork
 
-This is a personal fork of [sepiablue-ai/anima-cpu](https://github.com/sepiablue-ai/anima-cpu) based on upstream **v1.5**. The upstream documentation follows below; the WebUI has small fork additions, and the engine work is published as reference patches and notes.
+This is a personal fork of [sepiablue-ai/anima-cpu](https://github.com/sepiablue-ai/anima-cpu) based on upstream **v1.6**. The upstream documentation follows below; the WebUI has small fork additions, and the engine work is published as reference patches and notes.
 
 **Purpose**
 
@@ -69,11 +69,11 @@ All `--fast` benchmark rows use the 4-step timing protocol (with the `qwen3-q6_K
 
 - No models or binaries are included; model and upstream licenses remain unchanged.
 - The reference patches were developed against `anima-lowmem` base `8ce5f18`. They also apply cleanly on upstream v1.5 (`anima-lowmem-8` / `9aeabbd`, ggml `5db9ef6`, plus upstream `avx_vnni_ggml.patch` applied after ours). A build of that merge was tested: normal 512x512 output was bit-identical to att32, and `--fast` (832x1216, including small-face refinement) worked in both CLI and the fork WebUI. `--no-mmap` automatically disables pageout: a `/proc/self/maps` guard only pages out file-backed mappings, so with `--no-mmap` peak RSS stays about 4 GB and sampling stays about 4.3 s (no swap slowdown), with bit-identical output. Pageout remains active in the default mmap mode (peak RSS about 2.7 GB vs 4 GB off); `SD_WQ_PAGEOUT=0` disables it explicitly.
-- The upstream `install.sh` and v1.5 documentation below remain the authoritative instructions for installing the normal upstream release.
+- The upstream `install.sh` and v1.6 documentation below remain the authoritative instructions for installing the normal upstream release.
 
 ---
 
-**Version: v1.5** ([changes](#changes); not related to the number of the model, Anima Turbo v1.1)
+**Version: v1.6** ([changes](#changes); not related to the number of the model, Anima Turbo v1.1)
 
 Steps and scripts for generating Anima illustrations on a CPU-only machine without a GPU (such as a Muse VM with about 1.1 GB of free memory).
 
@@ -101,6 +101,7 @@ This is an unofficial project, not affiliated with Anima's developer (CircleSton
 - **Draws the character of one reference picture, without a LoRA** ([SnapRef](https://github.com/ArcAnima/SnapRef) v3, ported to sd.cpp: `-r picture --snapref snapref_v3.safetensors`). From the second image of the same picture on, what was read from it is reused, which takes less time (measured on Muse: 3 min 45 s → 3 min 11 s at two-stage 832×1216 in v1.2; 3 min 15 s → 2 min 38 s at 512×512 busy in v1.1)
 - **A fast engine: the same images, to the last pixel, in less time** (for CPUs with AVX-512 VNNI; at 832×1216, 23 to 27% less on Muse and about 50% less on a Ryzen AI Max+ 395; part of the released sd-cli since v1.3, nothing to set up, see [below](#the-fast-engine-avx-512))
 - **A fast mode for large images** (`--fast`; 37 to 39% less time at 832×1216 on Muse; since v1.5, see [below](#fast-mode---fast-since-v15))
+- **A high-quality mode: cleaner lines in large images** (about twice the normal time; since v1.6, see [below](#high-quality-mode-since-v16))
 - **A WebUI to draw, browse and search in the browser** (for desktop computers; `webui.sh` starts it, with nothing more to install, see [below](#webui))
 
 ## Fast mode (`--fast`, since v1.5)
@@ -126,6 +127,46 @@ Measured on Muse (2026-12-31, AMD EPYC 9D25, 4 steps, `-t 2`, seed 42, once each
 - Below 980,000 pixels the normal mode is used by itself. The last line says which one drew the image: `832x1216 fast` or `normal`.
 - Write the eye colour in the prompt; otherwise eyes tend to turn out brown.
 - It took at most 46 MB more memory on Muse.
+
+## High-quality mode (since v1.6)
+
+Draws 832×1216 images with cleaner lines than the normal two-stage way, in about twice the time. It draws 4 steps at half the width and height, makes the picture twice as large with Steppe, as the fast mode does, and then draws 4 finishing steps (the normal mode draws 1).
+
+Ask an agent to draw "in high quality". To run it yourself, use this in the folder with the models (`~/anima`):
+
+```sh
+bin-lowmem/sd-cli (the usual options) -W 416 -H 608 --steps 4 \
+  --hires --hires-width 832 --hires-height 1216 \
+  --hires-upscaler steppe-wan21 --hires-upscalers-dir . \
+  --hires-sigmas 0.8,0.6,0.4,0.2,0.0 -o outputs/hq.png
+```
+
+Measured on Muse (AMD EPYC 9D25, `-t 2`, one run each; on 2027-01-02 except where marked \*):
+
+| 832×1216 | Normal (two-stage) | High quality | Time |
+|---|---:|---:|---:|
+| t2i, one person, upper body | 110.3 s | 250.7 s | 2.27× |
+| t2i, three people, full body | 137.0 s | 267.7 s | 1.95× |
+| Character LoRA | 126.6 s \* | 276.6 s | 2.18× |
+| SnapRef (new reference picture) | 140.6 s \* | 305.6 s | 2.17× |
+
+\* These normal-mode times were measured on other days: the character LoRA with v1.5 on 2026-12-31, and SnapRef with a build from before the release of v1.5.1 on 2027-01-01. The prompt, the seed and the kind of CPU are the same as for high quality.
+
+Normal is on the left and high quality on the right. The same areas are enlarged on both sides, chosen where the difference is easy to see. The version used for the normal side is given under each picture (v1.5.1 where none is given).
+
+<img src="docs/images/muse_v16_high_quality_1_detective.jpg" width="720" alt="Normal and high quality compared (detective)">
+
+<img src="docs/images/muse_v16_high_quality_2_character_lora.jpg" width="720" alt="Normal and high quality compared (character LoRA)">
+
+<img src="docs/images/muse_v16_high_quality_3_snapref.jpg" width="720" alt="Normal and high quality compared (SnapRef)">
+
+<img src="docs/images/muse_v16_high_quality_4_three_girls.jpg" width="720" alt="Normal and high quality compared (three people)">
+
+- The composition is nearly that of the normal mode, but colours, small objects and other contents change a little.
+- Broken hands and arms can still appear.
+- On Muse the peak of anonymous memory was 28 to 33 MB higher than in the normal mode.
+- The last line says `832x1216 normal`, as in the normal mode.
+- It cannot be used from the WebUI yet.
 
 ## v1.2 vs v1.3 (two-stage 832×1216, measured on Muse, 2026-12-29)
 
@@ -218,7 +259,7 @@ git -C ~/anima-cpu pull
 bash ~/anima-cpu/install.sh
 ```
 
-- Only what has changed is downloaded. From v1.2 to v1.3 that is sd-cli (about 36 MB); the models, LoRAs and your images stay as they are. From v1.4 to v1.5 it is sd-cli (about 39 MB) and the upscaling model of the fast mode (39 MB).
+- Only what has changed is downloaded. From v1.2 to v1.3 that is sd-cli (about 36 MB); the models, LoRAs and your images stay as they are. From v1.4 to v1.5 it is sd-cli (about 39 MB) and the upscaling model of the fast mode (39 MB). From v1.5 to v1.5.1 it is only sd-cli (about 39 MB). From v1.5.1 to v1.6 nothing is downloaded.
 - When an agent uses this as a skill, updates are automatic: the skill has it run both commands every time before drawing.
 
 ### What install.sh does
@@ -294,7 +335,7 @@ The model files are not part of this repository. install.sh fetches them from th
 | `vae.safetensors` | qwen_image_vae (243 MB) | Comfy-Org/Qwen-Image |
 | `taew.safetensors` | TAEHV taew2_1 (22 MB, tiny VAE; full VAE 179 s → 27 s initially, ~4 s at 512×512 and ~14 s at 832×1216 in v1.2) | madebyollin/taehv (GitHub) |
 | `snapref_v3.safetensors` | SnapRef v3 adapter (764 MB, only with `--snapref`) | 0ppxnhximxr/snapref-v3 |
-| `steppe-wan21.safetensors` | Steppe Wan2.1 20M (39 MB, the upscaling model of the fast mode) | TensorForger/Steppe-Wan2.1 |
+| `steppe-wan21.safetensors` | Steppe Wan2.1 20M (39 MB, the upscaling model of the fast and the high-quality mode) | TensorForger/Steppe-Wan2.1 |
 | `bin-lowmem/` | stable-diffusion.cpp `master-1239-786ac39` with SnapRef, the low-memory change and the fast engine, Linux x86_64 CPU build (below) | sepiablue-ai/stable-diffusion.cpp (fork) |
 
 ### The sd-cli in bin-lowmem/
@@ -304,6 +345,10 @@ The model files are not part of this repository. install.sh fetches them from th
 v1.3 adds the two patches of the fast engine, [patches/fast_engine.patch](patches/fast_engine.patch) and [patches/fast_ggml.patch](patches/fast_ggml.patch) (applied inside `ggml`, after the other two). Matrix products, self-attention, cross-attention, feed-forward (LoRAs and SnapRef included) and convolutions are each computed as one operation, without writing the values in between to memory. The order of additions and roundings is that of the original code, so the result does not change. The source with the patches for sd.cpp applied is the branch [anima-lowmem](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem) of the fork.
 
 v1.5 adds the fast mode with its redrawing of faces, and [patches/avx_vnni_ggml.patch](patches/avx_vnni_ggml.patch) for CPUs with AVX-VNNI (applied inside `ggml`, after `fast_ggml.patch`). The source for sd.cpp is the branch [anima-lowmem-8](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-8) of the fork.
+
+v1.5.1 changes what happens when little memory is free ([changes](#v151-2027-01-01)). The source for sd.cpp is the branch [anima-lowmem-9](https://github.com/sepiablue-ai/stable-diffusion.cpp/tree/anima-lowmem-9) of the fork; the patches for `ggml` are those of v1.5. `SD_SNAPREF_DIRECT_CAPTURE=0` turns off the lower memory use when a new reference picture is read.
+
+The sd-cli of v1.6 is that of v1.5.1 (`anima-lowmem-9`). The high-quality mode combines options that it already has.
 
 ## License
 
@@ -320,12 +365,27 @@ Anima is under the CircleStone Labs Non-Commercial License. The model and its de
 - **Muse's VM (2026-12-27, v1.2, the published Q4_K_M):** fresh install (`install.sh --snapref`), 512×512 (1 min 16 s, peak anonymous memory 205 MiB), and two-stage 832×1216 (t2i 2 min 09 s to 2 min 19 s, peak anonymous memory 477 MiB; character LoRA 3 min 05 s; SnapRef cache hit 3 min 11 s) were checked on AMD EPYC 9D25 (`zen4`). Two-stage 832×1216, character LoRA, and SnapRef were also verified to complete on an Intel Xeon Platinum 8321HC (`cooperlake`) host.
 - **Muse's VM (2026-12-29, v1.3, AMD EPYC 9D25 / `zen4`):** two-stage 832×1216 with t2i, a character LoRA and SnapRef (a new reference picture): the same images as v1.2 to the last pixel, in 23 to 27% less time.
 - **Muse's VM (2026-12-31, a build from before the release of v1.5):** 832×1216 with t2i, a character LoRA and SnapRef were checked in the normal and the fast mode. The images of the normal mode are the same as in v1.4 to the last pixel.
+- **Muse's VM (2027-01-01, a build from before the release of v1.5.1, AMD EPYC 9D25):** 10 pairs of images at 832×1216 (normal mode, fast mode, and SnapRef with a new reference picture) were drawn with v1.5 and v1.5.1 under the same conditions. 9 pairs are the same to the last pixel. In the one pair where the decoding was split in two, colours differ by 1/255 at most.
 - **WSL2 (Ubuntu 24.04, v1.2):** 512×512, 832×1216 in two stages, a character LoRA, SnapRef, and offline install were checked with a Q4 of Anima base.
 - **WSL2 (Ubuntu 24.04, Core i3-12100F, no AVX-512, v1.3):** a new installation into an empty folder, updating from v1.2, and the same images as v1.2 to the last pixel with the published Q4_K_M (512×512, 832×1216 in two stages, a character LoRA, SnapRef) were checked.
 - **WSL2 (Ubuntu 24.04, Core i3-12100F, WebUI, 2026-12-30):** opened in the browser of Windows; the images are the same as those of `sd-cli` to the last pixel (512×512, 832×1216 in two stages, a character LoRA, SnapRef).
 - **AMD Ryzen AI Max+ 395 (Ubuntu 24.04, 2026-12-29):** the fast engine, and the WebUI with v1.3, were checked by robustonian.
 
 ## Changes
+
+### v1.6 (2027-01-02)
+
+- A high-quality mode that gives 832×1216 images cleaner lines, in about twice the normal time (110 → 251 s and 137 → 268 s on Muse, one run each). Ask an agent to draw in high quality ([details](#high-quality-mode-since-v16))
+- sd-cli and the models are those of v1.5.1. Images of the normal and the fast mode do not change
+
+### v1.5.1 (2027-01-01)
+
+More images are finished when little memory is free. They are drawn the same way as in v1.5.
+
+- When memory is short, the picture is decoded in two parts, an upper and a lower one, by itself. At 832×1216 in the fast mode the peak of anonymous memory went from 509 to 329 MB (Muse, one run each). Colours of such an image can differ very slightly (3/255 at most where checked; more around a small face that is redrawn). From the research and proposal of [koxn-dev](https://github.com/koxn-dev) ([issue #8](https://github.com/sepiablue-ai/anima-cpu/issues/8))
+- SnapRef takes less memory for the first image with a new reference picture: the peak of anonymous memory went from 884 to 573 MB (Muse, 832×1216, one run each). The images stay the same. Contributed by [aldier-g](https://github.com/aldier-g) ([PR #6](https://github.com/sepiablue-ai/anima-cpu/pull/6))
+- Drawing could stop for lack of memory because of an estimate that counted memory which is never used. That is now only a warning
+- With very little free memory it can still stop partway, above all when the fast mode redraws a small face and when SnapRef loads a reference picture. If that happens, wait a little and draw again. On a PC, closing other heavy programs frees memory
 
 ### v1.5 (2026-12-31)
 

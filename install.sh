@@ -11,7 +11,7 @@
 # Files found in assets/ next to this script are used instead of being downloaded (same SHA256 check).
 set -euo pipefail
 
-VERSION=1.5  # of anima-cpu; the changes are listed in README.md
+VERSION=1.6  # of anima-cpu; the changes are listed in README.md
 
 DEST="${ANIMA_HOME:-$HOME/anima}"
 SNAPREF=0
@@ -31,11 +31,11 @@ STEPPE_MODEL='steppe-wan21.safetensors|39064216|5fc67dd2515788637010f42bf5436152
 
 # sd-cli: stable-diffusion.cpp master-1239-786ac39 with SnapRef (fork sepiablue-ai/stable-diffusion.cpp, branch
 # anima-snapref, c449be7) and the patches in patches/, built with the CMake options of the upstream
-# Linux release plus GGML_LLAMAFILE=ON. The source is branch anima-lowmem; `sd-cli --version` tells the commit.
+# Linux release plus GGML_LLAMAFILE=ON. The source is branch anima-lowmem-9; `sd-cli --version` tells the commit.
 # It goes to bin-lowmem/, so that a bin/ or bin-snapref/ of an earlier anima-cpu stays as it is.
-SD_TAG=anima-lowmem-8
-SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-8/sd-anima-lowmem-8-bin-Linux-Ubuntu-24.04-x86_64.zip
-SD_SHA=71f2bc7687f1d96bf66d7c7ea7bb9e8587046d54e66259464f146c726f558151
+SD_TAG=anima-lowmem-9
+SD_URL=https://github.com/sepiablue-ai/stable-diffusion.cpp/releases/download/anima-lowmem-9/sd-anima-lowmem-9-bin-Linux-Ubuntu-24.04-x86_64.zip
+SD_SHA=249635ad680c4ad67fff10f1f07cfd9bd9acf2016a4304ad6549407ea12e60a6
 
 # saved as | bytes | SHA256 | URL
 MODELS='
