@@ -19,23 +19,23 @@ upstream 列是 upstream README 中的实测值（Muse VM，共享 AMD EPYC 9D25
 
 | 设置 | upstream v1.2 (Muse) | upstream v1.1 (Muse) | 本 fork (测试 VPS, Q8+q6) |
 |---|---:|---:|---:|
-| 512×512、4 步 | 1 分 16 秒（可用 RAM 少：1 分 32 秒） | 1 分 31 秒 | **18.8–20.6 秒**（2 次） |
-| 832×1216、两阶段生成（t2i） | 2 分 09 秒〜2 分 19 秒 | 2 分 58 秒〜3 分 15 秒（繁忙：5 分 10 秒） | **34.1 秒**（3 次：28.3–37.7 秒） |
+| 512×512、4 步 | 1 分 16 秒（可用 RAM 少：1 分 32 秒） | 1 分 31 秒 | **17.4–21.9 秒**（2 次，已更新） |
+| 832×1216、两阶段生成（t2i） | 2 分 09 秒〜2 分 19 秒 | 2 分 58 秒〜3 分 15 秒（繁忙：5 分 10 秒） | **26.6 秒**（已更新） |
 | 832×1216、两阶段生成（角色 LoRA） | 3 分 05 秒 | 3 分 20 秒 | 未测量 |
-| 832×1216、两阶段生成（SnapRef，命中缓存） | 3 分 11 秒（首次：3 分 45 秒） | 3 分 47 秒 | **48.4 秒** |
+| 832×1216、两阶段生成（SnapRef，命中缓存） | 3 分 11 秒（首次：3 分 45 秒） | 3 分 47 秒 | **32.8 秒** |
 | 512×512、角色 LoRA | 未测量 | 2 分 38 秒（繁忙） | 未测量 |
-| 512×512、SnapRef，首次 / 下一张 | 未测量 | 3 分 15 秒〜3 分 28 秒 / 2 分 38 秒（繁忙） | **36.8 秒 / 22.4 秒** |
+| 512×512、SnapRef，首次 / 下一张 | 未测量 | 3 分 15 秒〜3 分 28 秒 / 2 分 38 秒（繁忙） | **29.3 秒 / 20.1 秒** |
 
 **832×1216 fast 模式与普通模式对比（4 步）**
 
 | 条件（832×1216） | upstream 普通 (Muse) | upstream fast (Muse) | upstream 变化 | 本 fork 普通 | 本 fork fast | fork 变化 |
 |---|---:|---:|---:|---:|---:|---:|
-| t2i | 127.6 秒 | 77.7 秒 | -39% | **34.1 秒**（3 次平均） | **19.5 秒**（3 次平均） | **-43%** |
-| t2i、全身（重绘 1 张小脸） | 114.5 秒 | 92.1 秒 | -20% | 37.6 秒 | 20.7 秒 | -45% |
+| t2i | 127.6 秒 | 77.7 秒 | -39% | **26.6 秒** | **18.2 秒** | **-32%** |
+| t2i、全身（重绘 1 张小脸） | 114.5 秒 | 92.1 秒 | -20% | 28.6 秒 | 19.7 秒 | -31% |
 | 角色 LoRA | 126.6 秒 | 79.6 秒 | -37% | 未测量 | 未测量 | - |
-| SnapRef | 154.7 秒 | 95.8 秒 | -38% | 48.4 秒 | 23.0 秒 | -52% |
+| SnapRef | 154.7 秒 | 95.8 秒 | -38% | 32.8 秒 | 26.1 秒 | -20% |
 
-SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_reference.png`，命中缓存时复用已保存的解析结果。fork 的 t2i 普通/fast 时间是 3 次交替运行的平均值（受主机负载影响），其他 fork 数值各运行 1 次。测试资产中没有角色 LoRA 文件，因此未测量角色 LoRA。upstream v1.2/v1.1 与 v1.5 数值转录自下方 upstream README。
+SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_reference.png`，命中缓存时复用已保存的解析结果。fork 数值已于 2027-01-02 用当前 fast-block 构建更新：512×512 行为 2 次（显示范围），其余为各 1 次（受主机负载影响）。测试资产中没有角色 LoRA 文件，因此未测量角色 LoRA。upstream v1.2/v1.1 与 v1.5 数值转录自下方 upstream README。
 
 **包含内容**
 
@@ -49,7 +49,7 @@ SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_refere
 - 参考补丁面向 `anima-lowmem` 基准 `8ce5f18` 开发，但也能干净地应用到 upstream v1.5（`anima-lowmem-8` / `9aeabbd`、ggml `5db9ef6`，并在本补丁之后应用 upstream `avx_vnni_ggml.patch`）。已测试该合并构建：常规 512x512 输出与 att32 逐位一致，`--fast`（832x1216，含小脸重绘）在 CLI 与 fork WebUI 中均可正常工作。在 `--no-mmap` 下 pageout 会自动禁用：`/proc/self/maps` 守卫只对 file-backed 映射执行 pageout，因此使用 `--no-mmap` 时 peak RSS 约为 4GB、sampling 约为 4.3 秒（不会因 swap 变慢），输出仍为 bit-identical。默认 mmap 模式下 pageout 仍生效（peak RSS 约 2.7GB，关闭时约 4GB）。可用 `SD_WQ_PAGEOUT=0` 显式关闭。
 - 下方的 upstream `install.sh` 与 v1.5 文档仍是安装正常 upstream 版本的正式步骤。
 
-使用测试用的官方风格 LoRA（`anima-greg-rutkowski-style`）验证了 LoRA 支持：896/896 个 diffusion tensor 以 forward 模式应用。在测试 VPS 上，512×512 4 步风格 LoRA 通过 fast-block AMX 路径运行（单对测量：sample 约 19.9 秒，对比 generic fallback 约 34.4 秒；主机负载有波动）；重复运行与强制 AVX twin 均得到 **MSE 0**（相同 fast-block 条件下 bit-identical）。`--fast` 832×1216 4 步 + 风格 LoRA 正常完成（wall 约 25.0 秒，sample 19.2 秒，upscale 3.2 秒；Steppe upscaler 与人脸检测正常运行）。上表中的角色 LoRA 行仍因没有角色 LoRA 资源而未测量；风格 LoRA 输出与无 LoRA 输出有意不同。
+使用测试用的官方风格 LoRA（`anima-greg-rutkowski-style`）验证了 LoRA 支持：896/896 个 diffusion tensor 以 forward 模式应用。在测试 VPS 上，512×512 4 步风格 LoRA 通过 fast-block AMX 路径运行（更新测量：wall 约 18.7 秒，sample 17.8 秒；早先单对测量：sample 约 19.9 秒，对比 generic fallback 约 34.4 秒；主机负载有波动）；重复运行与强制 AVX twin 均得到 **MSE 0**（相同 fast-block 条件下 bit-identical）。`--fast` 832×1216 4 步 + 风格 LoRA 正常完成（更新测量：wall 约 27.0 秒，sample 19.7 秒；Steppe upscaler 与人脸检测正常运行，confidence 1.000）。上表中的角色 LoRA 行仍因没有角色 LoRA 资源而未测量；风格 LoRA 输出与无 LoRA 输出有意不同。
 
 **为什么利用 Intel SMT 和 AMX**
 
