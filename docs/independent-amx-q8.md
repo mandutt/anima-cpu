@@ -116,6 +116,12 @@ VAE ~1.5%), three output-preserving changes were added on top of att32:
   instead of materializing the full `O_ROWS` stack array.
 - `#pragma GCC optimize("unroll-loops")` for `dit-block.cpp` hot loops.
 
+Review follow-ups in the same patch: CPUID now also requires AMX-INT8
+(`EDX[25]`), per-call `arch_prctl`/tile configuration is skipped once the
+thread-local AMX state is ready, and `Q8_0` weights with LoRA are kept on the
+generic fallback path (the fast-block Q8 kernel does not safely handle the
+LoRA case yet).
+
 All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4
 two-stage configuration. Timings on the shared test VPS are noisy; representative
