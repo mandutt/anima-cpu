@@ -135,7 +135,10 @@ the raw `+128` unsigned activation blocks with `TDPBSUD`, applying the `WX`
 correction and per-row weight scale per superblock; this removes the activation
 decode/XOR/transpose and final output transpose. The twin AVX kernels read the
 same A layout, the experimental per-64 weight layout is disabled, and the
-persistent cache format is versioned (automatically rebuilt on mismatch).
+persistent cache format is versioned (automatically rebuilt on mismatch). For
+the no-LoRA path, RMSNorm modulations and per-superblock INT8 activation packing
+are fused into one pass (`norm_modulate_pack`) with the same reduction order,
+avoiding the full 16xD intermediate write/read.
 
 All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4
