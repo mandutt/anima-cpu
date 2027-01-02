@@ -1,5 +1,5 @@
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
-index d971fa9..5729fa6 100644
+index d971fa9..ce37ab8 100644
 --- a/src/ggml-cpu/fast/dit-block.cpp
 +++ b/src/ggml-cpu/fast/dit-block.cpp
 @@ -3,6 +3,7 @@
@@ -107,6 +107,28 @@ index d971fa9..5729fa6 100644
          unsigned lo = 0, hi = 0;
          __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0));
          const unsigned long long xcr0 = ((unsigned long long) hi << 32) | lo;
+@@ -404,8 +464,8 @@ inline void conv_part(ConvTask & T, int p) {
+                     v = _mm512_inserti32x4(v, b1, 1);
+                     v = _mm512_inserti32x4(v, b2, 2);
+                     v = _mm512_inserti32x4(v, b3, 3);
+-                    char * bp = B + ((size_t) nt * kt + ktile) * 1024 + (size_t) j * 4;
+-                    _mm512_mask_i32scatter_epi32((void *) bp, (__mmask16) 0xffff, vidx, v, 1);
++                    char * bp = B + ((size_t) nt * kt + ktile) * 1024 + (size_t) j * 64;
++                    _mm512_storeu_si512((void *) bp, v);
+                 }
+             } else
+             for (int sb = 0; sb < kb; sb++) {
+@@ -431,8 +491,8 @@ inline void conv_part(ConvTask & T, int p) {
+                     v = _mm512_inserti32x4(v, b1, 1);
+                     v = _mm512_inserti32x4(v, b2, 2);
+                     v = _mm512_inserti32x4(v, b3, 3);
+-                    char * bp = B + ((size_t) nt * kt + ktile) * 1024 + (size_t) j * 4;
+-                    _mm512_mask_i32scatter_epi32((void *) bp, (__mmask16) 0xffff, vidx, v, 1);
++                    char * bp = B + ((size_t) nt * kt + ktile) * 1024 + (size_t) j * 64;
++                    _mm512_storeu_si512((void *) bp, v);
+                 }
+             }
+         }
 @@ -482,6 +542,123 @@ inline void conv_pool_start() {
  
  struct wi8 { int type = 0, rows = 0, k = 0, kb = 0, kt = 0; char * b = nullptr; float * ds = nullptr; int32_t * wx = nullptr; int k64 = 0; };
@@ -114,7 +136,7 @@ index d971fa9..5729fa6 100644
 +struct wq_hdr {
 +    uint64_t magic = 0x314b57334d41584eULL, key = 0, off_b = 0, off_d = 0, off_w = 0, total = 0;
 +    uint64_t size_b = 0, size_d = 0, size_w = 0;
-+    uint32_t version = 1, type = 0, rows = 0, k = 0, kb = 0, kt = 0, k64 = 0, pad = 0;
++    uint32_t version = 2, type = 0, rows = 0, k = 0, kb = 0, kt = 0, k64 = 0, pad = 0;
 +};
 +
 +inline uint64_t wq_hash(uint64_t h, const void * p, size_t n) {
@@ -231,9 +253,12 @@ index d971fa9..5729fa6 100644
  inline std::mutex & wmu() { static std::mutex m; return m; }
  inline std::unordered_map<const void *, wi8 *> & wmap() { static std::unordered_map<const void *, wi8 *> m; return m; }
  
-@@ -502,6 +679,37 @@ inline const wi8 * weights(const ggml_tensor * w) {
+@@ -500,8 +677,39 @@ inline const wi8 * weights(const ggml_tensor * w) {
+     if ((size_t) w->nb[1] != row_bytes) return nullptr;
+     void * mb = alloc_huge((size_t) (rows / 16) * kt * 1024);
      if (!mb) return nullptr;
-     const bool k64 = getenv("SD_WQ_K64") != nullptr;
+-    const bool k64 = getenv("SD_WQ_K64") != nullptr;
++    const bool k64 = false;  // k64 layout experiment disabled; reversed kernel uses superblock layout
      const int nsc = k64 ? kt : kb;
 +    const uint64_t Bsz = (uint64_t) (rows / 16) * kt * 1024;
 +    const uint64_t Dsz = (uint64_t) (rows / 16) * nsc * 16 * sizeof(float);
@@ -269,7 +294,35 @@ index d971fa9..5729fa6 100644
      void * md = alloc_huge((size_t) (rows / 16) * nsc * 16 * sizeof(float));
      if (!md) return nullptr;
      char * B = (char *) mb;
-@@ -555,6 +763,7 @@ inline const wi8 * weights(const ggml_tensor * w) {
+@@ -537,24 +745,25 @@ inline const wi8 * weights(const ggml_tensor * w) {
+         const __m512i one8 = _mm512_set1_epi8(1), one16 = _mm512_set1_epi16(1);
+         for (int rt = 0; rt < rows / 16; rt++) {
+             for (int sb = 0; sb < nsc; sb++) {
+-                __m512i sum = _mm512_setzero_si512();
+-                const int kk0 = k64 ? 0 : 0, kkn = k64 ? 1 : 4;
+-                for (int kk = 0; kk < kkn; kk++) {
+-                    const int ktile = k64 ? sb : sb * 4 + kk;
+-                    const char * bp = B + ((size_t) rt * kt + ktile) * 1024;
+-                    for (int g = 0; g < 16; g++) {
+-                        const __m512i bv = _mm512_load_si512((const void *) (bp + (size_t) g * 64));
++                for (int j = 0; j < 16; j++) {
++                    int32_t tot = 0;
++                    const int kk0 = k64 ? 0 : 0, kkn = k64 ? 1 : 4;
++                    for (int kk = 0; kk < kkn; kk++) {
++                        const int ktile = k64 ? sb : sb * 4 + kk;
++                        const char * bp = B + ((size_t) rt * kt + ktile) * 1024 + (size_t) j * 64;
++                        const __m512i bv = _mm512_load_si512((const void *) bp);
+                         const __m512i s16 = _mm512_maddubs_epi16(one8, bv);
+-                        sum = _mm512_add_epi32(sum, _mm512_madd_epi16(s16, one16));
++                        tot += _mm512_reduce_add_epi32(_mm512_madd_epi16(s16, one16));
+                     }
++                    (void) kk0;
++                    WX[((size_t) rt * nsc + sb) * 16 + j] = tot << 7;
+                 }
+-                (void) kk0;
+-                _mm512_storeu_si512((void *) (WX + ((size_t) rt * nsc + sb) * 16), _mm512_slli_epi32(sum, 7));
+             }
+         }
      }
      auto * o = new wi8{type, rows, k, kb, kt, B, DS, WX, k64 ? 1 : 0};
      mp.emplace(w->data, o);
@@ -304,23 +357,36 @@ index d971fa9..5729fa6 100644
      if (tile >= c.done) {
          if (c.buf.size() < (size_t) (tile + 1) * per_tile) c.buf.resize((size_t) (tile + 1) * per_tile);
          const __m512i x80 = _mm512_set1_epi8((char) 0x80);
-@@ -616,8 +829,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
+@@ -616,169 +829,80 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
  
  inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
 -    syscall(SYS_arch_prctl, 0x1023, 18);
 -    tile_init();
+-    static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
 +    if (!amx_ready()) {
 +        syscall(SYS_arch_prctl, 0x1023, 18);
 +        tile_init();
 +    }
-     static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -636,64 +851,114 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
-                 const char * B1 = B0 + (size_t) kt * 1024;
-                 memset(Fb, 0, sizeof Fb);
-                 int sb = 0;
+-    alignas(64) int32_t Dbuf[4][4][256];
+-    alignas(64) float Fb[4][256];
++    alignas(64) int32_t Dq[2][2][256];
++    alignas(64) float Fb[2][2][256];
+     for (int t = t0; t < t1; t++) {
+         const int zh = (t == half_tile) ? 1 : 2;
+-        const int8_t * A = decode(act, nb, t, half_tile);
+-        int rr = 0;
+-        if (zh == 2) {
+-            for (; rr + 32 <= n; rr += 32) {
+-                const int rt = (int) ((r0 + rr) >> 4);
+-                const int8_t * A0 = A;
+-                const int8_t * A1 = A + (size_t) kt * 1024;
+-                const char * B0 = W.b + ((size_t) rt * kt) * 1024;
+-                const char * B1 = B0 + (size_t) kt * 1024;
+-                memset(Fb, 0, sizeof Fb);
+-                int sb = 0;
 -                for (; sb + 4 <= nb; sb += 4) {
 -                    if (!nod) {
 -                        for (int g = 0; g < 4; g++) {
@@ -336,58 +402,32 @@ index d971fa9..5729fa6 100644
 -                                _tile_dpbssd(1, 4, 7);
 -                                _tile_dpbssd(2, 5, 6);
 -                                _tile_dpbssd(3, 5, 7);
-+                if (!nod && !nos) {
-+                    alignas(64) int32_t Dp[2][4][256];
-+                    auto dp_issue = [&](int gsb) {
-+                        const int s0 = gsb * 4;
-+                        _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
-+                        for (int jj = 0; jj < 4; jj++) {
-+                            const int kk = s0 + jj;
-+                            _tile_loadd(4, (const void *) (A0 + (size_t) kk * 1024), 64);
-+                            _tile_loadd(5, (const void *) (A1 + (size_t) kk * 1024), 64);
-+                            _tile_loadd(6, (const void *) (B0 + (size_t) kk * 1024), 64);
-+                            _tile_loadd(7, (const void *) (B1 + (size_t) kk * 1024), 64);
-+                            _tile_dpbssd(0, 4, 6);
-+                            _tile_dpbssd(1, 4, 7);
-+                            _tile_dpbssd(2, 5, 6);
-+                            _tile_dpbssd(3, 5, 7);
-+                        }
-+                    };
-+                    auto dp_store = [&](int32_t (*dst)[256]) {
-+                        _tile_stored(0, (void *) dst[0], 64);
-+                        _tile_stored(1, (void *) dst[1], 64);
-+                        _tile_stored(2, (void *) dst[2], 64);
-+                        _tile_stored(3, (void *) dst[3], 64);
-+                    };
-+                    auto dp_scale = [&](int g, int ssb, int32_t (*src)[256]) {
-+                        const float * da = ((const act_sb *) (act + (size_t) t * nb + ssb))->d;
-+                        for (int ht = 0; ht < 2; ht++) {
-+                            for (int jt = 0; jt < 2; jt++) {
-+                                const __m512 v = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + ssb) * 16);
-+                                const int ix = jt + 2 * ht;
-+                                float * Ap = Fb[ix];
-+                                for (int i = 0; i < 16; i++) {
-+                                    const __m512 a0 = _mm512_load_ps(Ap + 16 * i);
-+                                    const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (src[ix] + 16 * i)));
-+                                    const __m512 sc = _mm512_mul_ps(v, _mm512_set1_ps(da[16 * ht + i]));
-+                                    _mm512_store_ps(Ap + 16 * i, _mm512_fmadd_ps(di, sc, a0));
-+                                }
-                             }
+-                            }
 -                            _tile_stored(0, (void *) Dbuf[g][0], 64);
 -                            _tile_stored(1, (void *) Dbuf[g][1], 64);
 -                            _tile_stored(2, (void *) Dbuf[g][2], 64);
 -                            _tile_stored(3, (void *) Dbuf[g][3], 64);
-+                        }
-+                    };
-+                    for (; sb + 4 <= nb; sb += 4) {
-+                        dp_issue(sb);
-+                        dp_store(Dp[0]);
-+                        for (int g = 0; g < 4; g++) {
-+                            if (g < 3) dp_issue(sb + g + 1);
-+                            dp_scale(g, sb + g, Dp[g & 1]);
-+                            if (g < 3) dp_store(Dp[(g + 1) & 1]);
++        for (int rr = 0; rr < n; rr += 32) {
++            const int njs = (rr + 16 < n) ? 2 : 1;
++            const int rt0 = (int) ((r0 + rr) >> 4);
++            memset(Fb, 0, sizeof Fb);
++            for (int sb = 0; sb < nb; sb++) {
++                const act_sb * A = act + (size_t) t * nb + sb;
++                if (!nod) {
++                    if (njs == 2 && zh == 2) {
++                        _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
++                        for (int kk = 0; kk < 4; kk++) {
++                            const int ktile = sb * 4 + kk;
++                            _tile_loadd(4, (const void *) (W.b + ((size_t) (rt0 + 0) * kt + ktile) * 1024), 64);
++                            _tile_loadd(5, (const void *) (W.b + ((size_t) (rt0 + 1) * kt + ktile) * 1024), 64);
++                            _tile_loadd(6, (const void *) &A->a[kk * 16][0][0], 128);
++                            _tile_loadd(7, (const void *) &A->a[kk * 16][16][0], 128);
++                            _tile_dpbsud(0, 4, 6);
++                            _tile_dpbsud(1, 4, 7);
++                            _tile_dpbsud(2, 5, 6);
++                            _tile_dpbsud(3, 5, 7);
                          }
-                     }
+-                    }
 -                    if (nos) break;
 -                    const float * da0 = ((const act_sb *) (act + (size_t) t * nb + sb + 0))->d;
 -                    const float * da1 = ((const act_sb *) (act + (size_t) t * nb + sb + 1))->d;
@@ -417,75 +457,135 @@ index d971fa9..5729fa6 100644
 -                                    const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[2][ix] + 16 * i)));
 -                                    const __m512 sc = _mm512_mul_ps(v2, _mm512_set1_ps(da2[16 * ht + i]));
 -                                    a0 = _mm512_fmadd_ps(di, sc, a0);
-+                } else {
-+                    for (; sb + 4 <= nb; sb += 4) {
-+                        if (!nod) {
-+                            for (int g = 0; g < 4; g++) {
-+                                const int s0 = (sb + g) * 4;
-+                                _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
-+                                for (int jj = 0; jj < 4; jj++) {
-+                                    const int kk = s0 + jj;
-+                                    _tile_loadd(4, (const void *) (A0 + (size_t) kk * 1024), 64);
-+                                    _tile_loadd(5, (const void *) (A1 + (size_t) kk * 1024), 64);
-+                                    _tile_loadd(6, (const void *) (B0 + (size_t) kk * 1024), 64);
-+                                    _tile_loadd(7, (const void *) (B1 + (size_t) kk * 1024), 64);
-+                                    _tile_dpbssd(0, 4, 6);
-+                                    _tile_dpbssd(1, 4, 7);
-+                                    _tile_dpbssd(2, 5, 6);
-+                                    _tile_dpbssd(3, 5, 7);
-                                 }
+-                                }
 -                                {
 -                                    const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[3][ix] + 16 * i)));
 -                                    const __m512 sc = _mm512_mul_ps(v3, _mm512_set1_ps(da3[16 * ht + i]));
 -                                    a0 = _mm512_fmadd_ps(di, sc, a0);
-+                                _tile_stored(0, (void *) Dbuf[g][0], 64);
-+                                _tile_stored(1, (void *) Dbuf[g][1], 64);
-+                                _tile_stored(2, (void *) Dbuf[g][2], 64);
-+                                _tile_stored(3, (void *) Dbuf[g][3], 64);
-+                            }
-+                        }
-+                        if (nos) break;
-+                        const float * da0 = ((const act_sb *) (act + (size_t) t * nb + sb + 0))->d;
-+                        const float * da1 = ((const act_sb *) (act + (size_t) t * nb + sb + 1))->d;
-+                        const float * da2 = ((const act_sb *) (act + (size_t) t * nb + sb + 2))->d;
-+                        const float * da3 = ((const act_sb *) (act + (size_t) t * nb + sb + 3))->d;
-+                        for (int ht = 0; ht < 2; ht++) {
-+                            for (int jt = 0; jt < 2; jt++) {
-+                                const __m512 v0 = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + sb + 0) * 16);
-+                                const __m512 v1 = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + sb + 1) * 16);
-+                                const __m512 v2 = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + sb + 2) * 16);
-+                                const __m512 v3 = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + sb + 3) * 16);
-+                                const int ix = jt + 2 * ht;
-+                                float * Ap = Fb[ix];
-+                                for (int i = 0; i < 16; i++) {
-+                                    __m512 a0 = _mm512_load_ps(Ap + 16 * i);
-+                                    {
-+                                        const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[0][ix] + 16 * i)));
-+                                        const __m512 sc = _mm512_mul_ps(v0, _mm512_set1_ps(da0[16 * ht + i]));
-+                                        a0 = _mm512_fmadd_ps(di, sc, a0);
-+                                    }
-+                                    {
-+                                        const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[1][ix] + 16 * i)));
-+                                        const __m512 sc = _mm512_mul_ps(v1, _mm512_set1_ps(da1[16 * ht + i]));
-+                                        a0 = _mm512_fmadd_ps(di, sc, a0);
-+                                    }
-+                                    {
-+                                        const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[2][ix] + 16 * i)));
-+                                        const __m512 sc = _mm512_mul_ps(v2, _mm512_set1_ps(da2[16 * ht + i]));
-+                                        a0 = _mm512_fmadd_ps(di, sc, a0);
-+                                    }
-+                                    {
-+                                        const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[3][ix] + 16 * i)));
-+                                        const __m512 sc = _mm512_mul_ps(v3, _mm512_set1_ps(da3[16 * ht + i]));
-+                                        a0 = _mm512_fmadd_ps(di, sc, a0);
-+                                    }
-+                                    _mm512_store_ps(Ap + 16 * i, a0);
++                        _tile_stored(0, (void *) Dq[0][0], 64);
++                        _tile_stored(1, (void *) Dq[0][1], 64);
++                        _tile_stored(2, (void *) Dq[1][0], 64);
++                        _tile_stored(3, (void *) Dq[1][1], 64);
++                    } else {
++                        for (int jt = 0; jt < njs; jt++) {
++                            const int rt = rt0 + jt;
++                            for (int h = 0; h < zh; h++) {
++                                _tile_zero(0);
++                                for (int kk = 0; kk < 4; kk++) {
++                                    const int ktile = sb * 4 + kk;
++                                    _tile_loadd(4, (const void *) (W.b + ((size_t) rt * kt + ktile) * 1024), 64);
++                                    _tile_loadd(6, (const void *) &A->a[kk * 16][16 * h][0], 128);
++                                    _tile_dpbsud(0, 4, 6);
                                  }
 -                                _mm512_store_ps(Ap + 16 * i, a0);
++                                _tile_stored(0, (void *) Dq[jt][h], 64);
                              }
                          }
                      }
-@@ -789,8 +1054,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
+                 }
+-                for (; sb < nb; sb++) {
+-                    if (!nod) {
+-                        _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
+-                        for (int jj = 0; jj < 4; jj++) {
+-                            const int kk = sb * 4 + jj;
+-                            _tile_loadd(4, (const void *) (A0 + (size_t) kk * 1024), 64);
+-                            _tile_loadd(5, (const void *) (A1 + (size_t) kk * 1024), 64);
+-                            _tile_loadd(6, (const void *) (B0 + (size_t) kk * 1024), 64);
+-                            _tile_loadd(7, (const void *) (B1 + (size_t) kk * 1024), 64);
+-                            _tile_dpbssd(0, 4, 6);
+-                            _tile_dpbssd(1, 4, 7);
+-                            _tile_dpbssd(2, 5, 6);
+-                            _tile_dpbssd(3, 5, 7);
+-                        }
+-                        _tile_stored(0, (void *) Dbuf[0][0], 64);
+-                        _tile_stored(1, (void *) Dbuf[0][1], 64);
+-                        _tile_stored(2, (void *) Dbuf[0][2], 64);
+-                        _tile_stored(3, (void *) Dbuf[0][3], 64);
+-                    }
+-                    if (nos) continue;
+-                    const float * dbase = ((const act_sb *) (act + (size_t) t * nb + sb))->d;
+-                    for (int ht = 0; ht < 2; ht++) {
+-                        const float * da = dbase + 16 * ht;
+-                        for (int jt = 0; jt < 2; jt++) {
+-                            const __m512 vdw = _mm512_loadu_ps(W.ds + ((size_t) (rt + jt) * nb + sb) * 16);
+-                            const int ix = jt + 2 * ht;
+-                            float * Ap = Fb[ix];
+-                            for (int i = 0; i < 16; i++) {
+-                                const __m512 a0 = _mm512_load_ps(Ap + 16 * i);
+-                                const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[0][ix] + 16 * i)));
+-                                const __m512 sc = _mm512_mul_ps(vdw, _mm512_set1_ps(da[i]));
+-                                _mm512_store_ps(Ap + 16 * i, _mm512_fmadd_ps(di, sc, a0));
+-                            }
++                for (int jt = 0; jt < njs; jt++) {
++                    const int rt = rt0 + jt;
++                    const float * dw = W.ds + ((size_t) rt * nb + sb) * 16;
++                    const int32_t * wx = W.wx + ((size_t) rt * W.kb + sb) * 16;
++                    for (int h = 0; h < zh; h++) {
++                        const __m512 dav = _mm512_loadu_ps(&A->d[16 * h]);
++                        for (int i = 0; i < 16; i++) {
++                            const __m512i di = _mm512_sub_epi32(_mm512_load_si512((const void *) (Dq[jt][h] + 16 * i)), _mm512_set1_epi32(wx[i]));
++                            const __m512 sc = _mm512_mul_ps(_mm512_set1_ps(dw[i]), dav);
++                            const __m512 prev = _mm512_load_ps(Fb[jt][h] + 16 * i);
++                            _mm512_store_ps(Fb[jt][h] + 16 * i, _mm512_fmadd_ps(_mm512_cvtepi32_ps(di), sc, prev));
+                         }
+                     }
+                 }
+-                for (int ht = 0; ht < 2; ht++) {
+-                    for (int jt = 0; jt < 2; jt++) {
+-                        const int ix = jt + 2 * ht;
+-                        __m512i * v = (__m512i *) (void *) Fb[ix];
+-                        transpose16(v);
+-                        const int rbase = rr + 16 * jt;
+-                        float * out = F + (size_t) (t - t0) * f_rows * NC + (size_t) rbase * NC + 16 * ht;
+-                        const int rows = n - rbase < 16 ? n - rbase : 16;
+-                        for (int j = 0; j < rows; j++) _mm512_storeu_ps(out + (size_t) j * NC, _mm512_castsi512_ps(v[j]));
+-                    }
+-                }
+             }
+-        }
+-        const int rr0 = rr;
+-        for (int h = 0; h < zh; h++) {
+-            const int8_t * Ah = A + (size_t) h * kt * 1024;
+-            for (int r2 = rr0; r2 < n; r2 += 16) {
+-                const int rt = (int) ((r0 + r2) >> 4);
+-                __m512 acc[16];
+-                for (int i = 0; i < 16; i++) acc[i] = _mm512_setzero_ps();
+-                for (int sb = 0; sb < nb; sb++) {
+-                    if (!nod) {
+-                        _tile_zero(0);
+-                        for (int jj = 0; jj < 4; jj++) {
+-                            const int kk = sb * 4 + jj;
+-                            _tile_loadd(1, (const void *) (Ah + (size_t) kk * 1024), 64);
+-                            _tile_loadd(2, (const void *) (W.b + ((size_t) rt * kt + kk) * 1024), 64);
+-                            _tile_dpbssd(0, 1, 2);
+-                        }
+-                        _tile_stored(0, (void *) Dbuf[0][0], 64);
+-                    }
+-                    if (nos) continue;
+-                    const float * dw = W.ds + ((size_t) rt * nb + sb) * 16;
+-                    const float * da = ((const act_sb *) (act + (size_t) t * nb + sb))->d + 16 * h;
+-                    const __m512 vdw = _mm512_loadu_ps(dw);
+-                    for (int i = 0; i < 16; i++) {
+-                        const __m512 di = _mm512_cvtepi32_ps(_mm512_load_si512((const void *) (Dbuf[0][0] + 16 * i)));
+-                        const __m512 sc = _mm512_mul_ps(vdw, _mm512_set1_ps(da[i]));
+-                        acc[i] = _mm512_fmadd_ps(di, sc, acc[i]);
++            for (int jt = 0; jt < njs; jt++) {
++                const int rbase = rr + 16 * jt;
++                const int rows = n - rbase < 16 ? n - rbase : 16;
++                for (int h = 0; h < zh; h++) {
++                    for (int i = 0; i < rows; i++) {
++                        float * dst = F + (size_t) (t - t0) * f_rows * NC + (size_t) (rbase + i) * NC + 16 * h;
++                        _mm512_storeu_ps(dst, _mm512_load_ps(Fb[jt][h] + 16 * i));
+                     }
+                 }
+-                transpose16((__m512i *) (void *) acc);
+-                float * out = F + (size_t) (t - t0) * f_rows * NC + (size_t) r2 * NC + 16 * h;
+-                const int rows = n - r2 < 16 ? n - r2 : 16;
+-                for (int j = 0; j < rows; j++) _mm512_storeu_ps(out + (size_t) j * NC, _mm512_castsi512_ps(((__m512i *) (void *) acc)[j]));
+             }
+         }
+     }
+@@ -789,8 +913,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
  
  inline void multiply64(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -498,7 +598,33 @@ index d971fa9..5729fa6 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -2183,8 +2450,8 @@ struct plan {
+@@ -927,10 +1053,10 @@ inline void twin_core(const wi8 & W, int g_rt, const act_sb * act, int nb, int b
+                 const int slot = kk * 16 + g;
+                 __m512i av[ZH];
+                 for (int h = 0; h < ZH; h++) av[h] = _mm512_load_si512((const void *) &A->a[slot][16 * h][0]);
+-                const char * br = Bk + (size_t) g * 64 + ch0 * 4;
++                const char * br = Bk + (size_t) ch0 * 64 + (size_t) g * 4;
+ #pragma GCC unroll 8
+                 for (int j = 0; j < 8; j++) {
+-                    const __m512i bv = _mm512_set1_epi32(*(const int32_t *) (br + j * 4));
++                    const __m512i bv = _mm512_set1_epi32(*(const int32_t *) (br + (size_t) j * 64));
+ #pragma GCC unroll 2
+                     for (int h = 0; h < ZH; h++) iacc[j][h] = _mm512_dpbusd_epi32(iacc[j][h], av[h], bv);
+                 }
+@@ -971,10 +1097,10 @@ inline void twin_core64(const wi8 & W, int g_rt, const act_sb * act, int nb, int
+                 const int slot = kk * 16 + g;
+                 __m512i av[ZH];
+                 for (int h = 0; h < ZH; h++) av[h] = _mm512_load_si512((const void *) &A->a[slot][16 * h][0]);
+-                const char * br = Bk + (size_t) g * 64 + ch0 * 4;
++                const char * br = Bk + (size_t) ch0 * 64 + (size_t) g * 4;
+ #pragma GCC unroll 8
+                 for (int j = 0; j < 8; j++) {
+-                    const __m512i bv = _mm512_set1_epi32(*(const int32_t *) (br + j * 4));
++                    const __m512i bv = _mm512_set1_epi32(*(const int32_t *) (br + (size_t) j * 64));
+ #pragma GCC unroll 2
+                     for (int h = 0; h < ZH; h++) iacc[j][h] = _mm512_dpbusd_epi32(iacc[j][h], av[h], bv);
+                 }
+@@ -2183,8 +2309,8 @@ struct plan {
          const int64_t         r0 = step * O_ROWS;
          const int             n  = (int) std::min<int64_t>(O_ROWS, D - r0);
          const float *         g  = (const float *) a.gate->data + r0;
@@ -509,7 +635,7 @@ index d971fa9..5729fa6 100644
          {
  #ifdef SD_DIT_AMX
                  amxd::pscope _m(amxd::prof().m_out);
-@@ -2197,17 +2464,15 @@ struct plan {
+@@ -2197,17 +2323,15 @@ struct plan {
                  if (c0 >= N) break;
                  float * f = F + (size_t) (t - t0) * O_ROWS * NC + 16 * z;
                  lora_up_add(L, d_out, t, z, r0, n, f);
@@ -535,7 +661,7 @@ index d971fa9..5729fa6 100644
                      }
                  }
              }
-@@ -2333,6 +2598,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
+@@ -2333,6 +2457,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
          in % QK_K || w->nb[0] != ggml_type_size(w->type)) {
          return false;
      }

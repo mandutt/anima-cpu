@@ -130,6 +130,12 @@ weight shape; cache hits mmap the saved B/DS/WX buffers read-only. In the main
 AMX INT8 `multiply()` path (two-token-half blocks, groups of four superblocks),
 the next superblock's AMX dp is issued before scaling the previous block with
 AVX-512 and stored afterwards, preserving the original group accumulation order.
+The AMX INT8 path now stores weights in row-major A tiles and multiplies them by
+the raw `+128` unsigned activation blocks with `TDPBSUD`, applying the `WX`
+correction and per-row weight scale per superblock; this removes the activation
+decode/XOR/transpose and final output transpose. The twin AVX kernels read the
+same A layout, the experimental per-64 weight layout is disabled, and the
+persistent cache format is versioned (automatically rebuilt on mismatch).
 
 All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4
