@@ -1,0 +1,58 @@
+diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
+index d971fa9..504691a 100644
+--- a/src/ggml-cpu/fast/dit-block.cpp
++++ b/src/ggml-cpu/fast/dit-block.cpp
+@@ -3,6 +3,7 @@
+ #include "dit-block.h"
+ 
+ #include "kq-kernel.h"
++#pragma GCC optimize("unroll-loops")
+ #include "threads.h"
+ 
+ #if defined(SD_FAST_KQ) && defined(__AVX512BF16__) && defined(__F16C__) && defined(__FMA__)
+@@ -80,7 +81,7 @@ namespace {
+ 
+ constexpr int DH     = 128;  // values per head
+ constexpr int QT     = 64;   // rows of queries, and columns of keys, that attention takes at a time (as ggml_fa_tile_config)
+-constexpr int O_ROWS = 48;   // rows of an output projection that a thread takes at a time
++constexpr int O_ROWS = 64;   // rows of an output projection that a thread takes at a time
+ 
+ static_assert(ggml_fa_tile_config::Q == QT && ggml_fa_tile_config::KV == QT, "the rounding of attention depends on the tiles");
+ 
+@@ -2183,8 +2184,8 @@ struct plan {
+         const int64_t         r0 = step * O_ROWS;
+         const int             n  = (int) std::min<int64_t>(O_ROWS, D - r0);
+         const float *         g  = (const float *) a.gate->data + r0;
+-        __m512 gv[3];
+-        for (int kb = 0; kb < 3; kb++) gv[kb] = kb * 16 < n ? _mm512_maskz_loadu_ps((__mmask16) (n - kb * 16 >= 16 ? 0xffff : ((1u << (n - kb * 16)) - 1)), g + kb * 16) : _mm512_setzero_ps();
++        __m512 gv[4];
++        for (int kb = 0; kb < 4; kb++) gv[kb] = kb * 16 < n ? _mm512_maskz_loadu_ps((__mmask16) (n - kb * 16 >= 16 ? 0xffff : ((1u << (n - kb * 16)) - 1)), g + kb * 16) : _mm512_setzero_ps();
+         {
+ #ifdef SD_DIT_AMX
+                 amxd::pscope _m(amxd::prof().m_out);
+@@ -2197,17 +2198,15 @@ struct plan {
+                 if (c0 >= N) break;
+                 float * f = F + (size_t) (t - t0) * O_ROWS * NC + 16 * z;
+                 lora_up_add(L, d_out, t, z, r0, n, f);
+-                __m512i v[O_ROWS];
+                 for (int k = 0; k < n; k += 16) {
+-                    for (int r = 0; r < 16; r++) v[k + r] = _mm512_load_si512(f + (k + r) * NC);
+-                    transpose16(v + k);
+-                }
+-                for (int c = 0; c < 16 && c0 + c < N; c++) {
+-                    const float * x = (const float *) ((const char *) a.x->data + (c0 + c) * a.x->nb[1]) + r0;
+-                    float *       y = (float *) ((char *) a.out->data + (c0 + c) * a.out->nb[1]) + r0;
+-                    for (int k = 0; k < n; k += 16) {
+-                        const __m512 p = _mm512_mul_ps(_mm512_castsi512_ps(v[k + c]), gv[k >> 4]);
+-                        _mm512_storeu_ps(y + k, _mm512_add_ps(_mm512_loadu_ps(x + k), p));
++                    __m512i v[16];
++                    for (int r = 0; r < 16; r++) v[r] = _mm512_load_si512(f + (k + r) * NC);
++                    transpose16(v);
++                    const __m512 gvk = gv[k >> 4];
++                    for (int c = 0; c < 16 && c0 + c < N; c++) {
++                        const float * x = (const float *) ((const char *) a.x->data + (c0 + c) * a.x->nb[1]) + r0 + k;
++                        float *       y = (float *) ((char *) a.out->data + (c0 + c) * a.out->nb[1]) + r0 + k;
++                        _mm512_storeu_ps(y, _mm512_add_ps(_mm512_loadu_ps(x), _mm512_mul_ps(_mm512_castsi512_ps(v[c]), gvk)));
+                     }
+                 }
+             }

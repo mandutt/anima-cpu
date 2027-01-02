@@ -105,6 +105,23 @@ Our work started from the upstream fast engine and extends it:
     mse 0 with pageout on/off). A `/proc/self/maps` guard skips pageout for
     anonymous weight memory, so `--no-mmap` automatically disables it.
 
+## Finish-stage tuning (bit-identical)
+
+After profiling 1024x1024 4-step inference (linear/MLP ~69.5%, attention ~27%,
+VAE ~1.5%), three output-preserving changes were added on top of att32:
+
+- `O_ROWS` 48 -> 64 removes the separate 16-row AMX tail in the output
+  projection (all 64 rows use 32-row AMX blocks).
+- Output post-processing streams 16-row transpose -> gate -> residual chunks
+  instead of materializing the full `O_ROWS` stack array.
+- `#pragma GCC optimize("unroll-loops")` for `dit-block.cpp` hot loops.
+
+All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
+512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4
+two-stage configuration. Timings on the shared test VPS are noisy; representative
+single-stage samples moved from ~75-78 s to ~73-76 s, and the output
+post-processing share in the AMX profiler dropped from ~7.8% to ~3.1%.
+
 ## Precision observations
 
 Reference: original engine with BF16 DiT (`anima-turbo-v1.1-bf16.gguf`) and BF16

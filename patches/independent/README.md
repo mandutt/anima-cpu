@@ -12,6 +12,11 @@ replacement for its released `sd-cli`/`sd-server` binaries.
   `src/core/ggml_extend.cpp`, `src/model/vae/tae.hpp`).
 - `ggml-att32.patch` — applies inside the `ggml/` submodule at `leejet/ggml`
   base commit `5db9ef6` (the exact submodule revision of that base).
+- `ggml-finish4-perf.patch` — applies inside `ggml/` on top of `ggml-att32.patch`
+  (and upstream `patches/avx_vnni_ggml.patch` when using v1.5). It sets
+  `O_ROWS=64` to remove the 16-row AMX tail, streams output postprocessing in
+  16-row chunks, and enables loop unrolling for `dit-block.cpp`; output remains
+  bit-identical (MSE 0).
 
 These patches intentionally exclude internal experiment logs and status files.
 
@@ -26,6 +31,7 @@ git submodule update --init --recursive
 git -C ggml checkout 5db9ef6
 
 git -C ggml apply ../anima-cpu/patches/independent/ggml-att32.patch
+git -C ggml apply ../anima-cpu/patches/independent/ggml-finish4-perf.patch
 git apply ../anima-cpu/patches/independent/stable-diffusion-att32.patch
 
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -45,7 +51,9 @@ The patches were developed on commit `8ce5f18e5bd9` of `anima-lowmem`.
 They were also tested on upstream v1.5: `anima-lowmem-8` (`9aeabbd`) with ggml
 `5db9ef6`, applying `ggml-att32.patch` first and upstream
 `patches/avx_vnni_ggml.patch` after it, then `stable-diffusion-att32.patch`.
-Both patches applied cleanly and the merged `sd-cli`/`sd-server` built and ran:
+For v1.5, apply upstream `patches/avx_vnni_ggml.patch` after `ggml-att32.patch`
+and before `ggml-finish4-perf.patch`. All three ggml patches applied cleanly and
+the merged `sd-cli`/`sd-server` built and ran:
 normal 512x512 output was bit-identical to att32 and `--fast` (832x1216,
 including small-face refinement) worked. `--no-mmap` automatically disables pageout: the
 `/proc/self/maps` guard only pages out file-backed mappings, so `--no-mmap`
