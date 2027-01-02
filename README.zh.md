@@ -50,6 +50,7 @@ SnapRef 使用 `snapref_v3.safetensors` 与参考图 `docs/images/snapref_refere
 - 下方的 upstream `install.sh` 与 v1.5 文档仍是安装正常 upstream 版本的正式步骤。
 
 使用测试用的官方风格 LoRA（`anima-greg-rutkowski-style`）验证了 LoRA 支持：896/896 个 diffusion tensor 以 forward 模式应用。在测试 VPS 上，512×512 4 步风格 LoRA 通过 fast-block AMX 路径运行（更新测量：wall 约 18.7 秒，sample 17.8 秒；早先单对测量：sample 约 19.9 秒，对比 generic fallback 约 34.4 秒；主机负载有波动）；重复运行与强制 AVX twin 均得到 **MSE 0**（相同 fast-block 条件下 bit-identical）。`--fast` 832×1216 4 步 + 风格 LoRA 正常完成（更新测量：wall 约 27.0 秒，sample 19.7 秒；Steppe upscaler 与人脸检测正常运行，confidence 1.000）。上表中的角色 LoRA 行仍因没有角色 LoRA 资源而未测量；风格 LoRA 输出与无 LoRA 输出有意不同。
+所有 `--fast` 基准数值均采用 4 步、`qwen3-q6_K` text encoder 的性能测量协议，不是质量参考。低步数 fast 输出可能在手部、头发和线稿处出现局部伪影。质量检查请使用生产用 BF16 text encoder（`qwen_3_06b_base.safetensors`）并采用 8 步以上或 normal two-stage：[4 步 BF16 示例](docs/images/fast_bf16_4step_example.png)、[8 步 BF16 示例](docs/images/fast_bf16_8step_example.png)（相同提示词与 seed）。
 
 **为什么利用 Intel SMT 和 AMX**
 

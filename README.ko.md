@@ -57,6 +57,7 @@ upstream 열은 upstream README의 측정값입니다(Muse VM, 공유 AMD EPYC 9
 SnapRef는 `snapref_v3.safetensors`와 참조 이미지 `docs/images/snapref_reference.png`를 사용했으며, 캐시 히트는 저장된 분석 결과를 재사용합니다. 포크 수치는 2027-01-02 현재 fast-block 빌드로 갱신했습니다: 512×512 행은 2회(범위 표기), 나머지는 각 1회이며 호스트 부하에 따라 변합니다. 테스트 자산에 캐릭터 LoRA 파일이 없어 캐릭터 LoRA는 측정하지 못했습니다. Upstream v1.2/v1.1 및 v1.5 수치는 아래 upstream README에서 옮겼습니다.
 
 테스트용 공식 스타일 LoRA(`anima-greg-rutkowski-style`)로 LoRA 지원을 검증했습니다: diffusion 텐서 896/896개가 forward 모드로 적용됩니다. 테스트 VPS에서 512×512 4스텝 스타일 LoRA는 fast-block AMX 경로로 동작했고(갱신 측정: wall 약 18.7초, sample 17.8초; 이전 한 쌍 측정: sample 약 19.9초 vs generic fallback 약 34.4초, 호스트 부하 변동 있음), 반복 실행과 AVX twin 강제에서 **MSE 0**(동일 fast-block 조건 bit-identical)을 확인했습니다. `--fast` 832×1216 4스텝 + 스타일 LoRA도 정상 완료됐습니다(갱신 측정: wall 약 27.0초, sample 19.7초, Steppe 업스케일러·얼굴 검출 실행, confidence 1.000). 위 표의 캐릭터 LoRA 행은 캐릭터 LoRA 자산이 없어 여전히 미측정이며, 스타일 LoRA 출력은 LoRA 없는 출력과 의도적으로 다릅니다.
+위 `--fast` 벤치마크 수치는 모두 4스텝·`qwen3-q6_K` text encoder를 쓰는 성능 측정 프로토콜이며 품질 기준 예시가 아닙니다. 저스텝 fast 출력은 손·머리카락·선화에 국소 아티팩트가 보일 수 있습니다. 품질 확인은 운영용 BF16 text encoder(`qwen_3_06b_base.safetensors`)와 8스텝 이상 또는 normal two-stage를 사용하세요: [4스텝 BF16 예시](docs/images/fast_bf16_4step_example.png), [8스텝 BF16 예시](docs/images/fast_bf16_8step_example.png) (동일 프롬프트·seed).
 
 **포함 내용**
 
