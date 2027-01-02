@@ -8,7 +8,7 @@
 
 **目的**
 
-- インテルの **AVX/AVX-512 と AMX** を利用できる CPU 専用環境（テスト用 VPS）で、GPU なしに Anima Turbo v1.1 を決定論的に高速化し実用的に動かす。
+- **サーバー向け Intel Xeon CPU** 環境（**AVX/AVX-512 と AMX** 対応、主に VPS 仕様）で、GPU なしに Anima Turbo v1.1 を決定論的に高速化し実用的に動かす。
 - fast-block エンジンに AMX-INT8 DiT 経路、AMX と bit-identical な AVX-512 twin カーネル、attention/VAE fusion、Q8_0 GGUF 対応を追加し、真の BF16 DiT + BF16 テキスト基準と比較する。
 - 速度と品質を犠牲にせず RAM を削減する。`att32` は fast-block int8 キャッシュを構築した後、不要になった元の mmap 重みページを `madvise(MADV_PAGEOUT)` で解放する。512x512 1step CLI で peak RSS が **3677 → 2665MB**、出力は bit-identical。WebUI の q6_K `sd-server` RSS は **4486 → 3733MB**。
 - WebUI でテキストエンコーダを選択可能にし（Settings → Engine → Text encoder）、Qwen3-0.6B 量子化を評価する。既定は q6_K、最高品質は BF16 を選択可能（1step 複数プロンプト平均 **+1.65dB**、RAM **+675MB**、テスト上速度ペナルティなし）。

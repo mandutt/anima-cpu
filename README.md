@@ -8,7 +8,7 @@ This is a personal fork of [sepiablue-ai/anima-cpu](https://github.com/sepiablue
 
 **Purpose**
 
-- Make Anima Turbo v1.1 practical on CPU-only servers when Intel **AVX/AVX-512 and AMX** are available (tested on a CPU-only test VPS), with deterministic acceleration, without a GPU.
+- Make Anima Turbo v1.1 practical on **server-grade Intel Xeon CPU** environments (with **AVX/AVX-512 and AMX**, mostly VPS specifications), with deterministic acceleration, without a GPU.
 - Extend the fast-block engine with an AMX-INT8 DiT path, bit-identical AVX-512 twin kernels, attention/VAE fusion, and Q8_0 GGUF support; measure it against a true BF16 DiT + BF16 text reference.
 - Reduce RAM without sacrificing speed or quality: `att32` pages out original mmap weight pages after the fast-block int8 cache is built (`madvise(MADV_PAGEOUT)`). On 512x512 1-step CLI, peak RSS dropped **3677 -> 2665 MB** with bit-identical output; WebUI q6_K RSS dropped **4486 -> 3733 MB**.
 - Make the text encoder selectable in the WebUI (Settings -> Engine -> Text encoder) and evaluate Qwen3-0.6B quantizations. Default is q6_K; BF16 stays selectable for maximum fidelity (about **+1.65 dB** average at 1-step multi-prompt, at **+675 MB RAM** and no measurable speed penalty in our tests).

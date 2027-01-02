@@ -8,7 +8,7 @@
 
 **目的**
 
-- 在可用英特尔 **AVX/AVX-512 与 AMX** 的纯 CPU 环境（测试 VPS）中，无 GPU 地把 Anima Turbo v1.1 以确定性加速方式实用化运行。
+- 在**服务器级 Intel Xeon CPU** 环境（支持 **AVX/AVX-512 与 AMX**，主要为 VPS 规格）中，无 GPU 地把 Anima Turbo v1.1 以确定性加速方式实用化运行。
 - 为 fast-block 引擎加入 AMX-INT8 DiT 路径、与 AMX bit-identical 的 AVX-512 twin 内核、attention/VAE fusion 和 Q8_0 GGUF 支持，并与真正的 BF16 DiT + BF16 文本基准比较。
 - 在不损失速度和画质的前提下减少 RAM：`att32` 在构建 fast-block int8 缓存后，用 `madvise(MADV_PAGEOUT)` 释放不再需要的原 mmap 权重页。512x512 1step CLI 的 peak RSS 从 **3677 → 2665MB** 降至，输出 bit-identical；WebUI 的 q6_K `sd-server` RSS 从 **4486 → 3733MB** 降至。
 - 让 WebUI 可选择文本编码器（Settings → Engine → Text encoder），并评估 Qwen3-0.6B 量化。默认 q6_K，最高画质可选 BF16（1step 多提示平均 **+1.65dB**，RAM **+675MB**，测试中无速度损失）。
