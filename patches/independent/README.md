@@ -17,7 +17,7 @@ replacement for its released `sd-cli`/`sd-server` binaries.
   `O_ROWS=64` to remove the 16-row AMX tail, streams output postprocessing in
   16-row chunks, and enables loop unrolling for `dit-block.cpp`; output remains
   bit-identical (MSE 0). It also adds the AMX-INT8 CPUID check, caches per-thread
-  AMX tile setup, and keeps Q8_0+LoRA on the generic path.
+  AMX tile setup, and enables the reversed AMX path for Q8_0+LoRA.
 
 These patches intentionally exclude internal experiment logs and status files.
 

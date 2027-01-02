@@ -118,9 +118,10 @@ VAE ~1.5%), three output-preserving changes were added on top of att32:
 
 Review follow-ups in the same patch: CPUID now also requires AMX-INT8
 (`EDX[25]`), per-call `arch_prctl`/tile configuration is skipped once the
-thread-local AMX state is ready, and `Q8_0` weights with LoRA are kept on the
-generic fallback path (the fast-block Q8 kernel does not safely handle the
-LoRA case yet). The activation decode cache now starts at the first requested
+thread-local AMX state is ready, and `Q8_0` weights with LoRA now enter the
+reversed AMX base path (LoRA is added separately by `lora_down`/`lora_up`;
+output can differ slightly from the generic forward-LoRA accumulation order).
+The activation decode cache now starts at the first requested
 tile instead of always decoding from tile 0. CPU affinity ordering reads
 `thread_siblings_list` so ggml workers land on distinct physical cores first
 and AMX workers use their SMT siblings. The fast-block INT8 weight cache is also

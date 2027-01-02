@@ -1,5 +1,5 @@
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
-index d971fa9..e966242 100644
+index d971fa9..fdcaf98 100644
 --- a/src/ggml-cpu/fast/dit-block.cpp
 +++ b/src/ggml-cpu/fast/dit-block.cpp
 @@ -3,6 +3,7 @@
@@ -681,6 +681,15 @@ index d971fa9..e966242 100644
  // ---------------------------------------------------------------- what follows a projection
  
  struct rows16 {  // 16 columns of F, turned: 16 rows of 128 values
+@@ -1868,7 +2044,7 @@ inline void mul_rows(const sd_dit_linear & L, int64_t r0, int n, const act_sb *
+     static const bool twin_on = getenv("SD_AMX_NOTWIN") == nullptr && getenv("SD_AMX_OFF") == nullptr;
+     static const bool amx_path = getenv("SD_AMX_OFF") == nullptr;
+     const bool q8 = L.w->type == GGML_TYPE_Q8_0;
+-    if ((q8 || (amx_path && amxd::avail())) && L.n_lora == 0 && (r0 & 15) == 0 && (n & 15) == 0) {
++    if ((q8 || (amx_path && amxd::avail() && L.n_lora == 0)) && (r0 & 15) == 0 && (n & 15) == 0) {
+         const amxd::wi8 * W = amxd::weights(L.w);
+         if (W) {
+             static const bool force_twin = getenv("SD_AMX_FORCETWIN") != nullptr;
 @@ -2028,22 +2204,34 @@ struct plan {
              const float * x[16], * cur[16];
              const int     cols = (int) std::max<int64_t>(0, std::min<int64_t>(16, N - 16 * h));
@@ -768,12 +777,3 @@ index d971fa9..e966242 100644
                      }
                  }
              }
-@@ -2333,6 +2519,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
-         in % QK_K || w->nb[0] != ggml_type_size(w->type)) {
-         return false;
-     }
-+    // mul_rows() falls back to the Q6_K kernel for non-AMX/non-LoRA Q8, so never route Q8_0 + LoRA through it.
-+    if (w->type == GGML_TYPE_Q8_0 && L.n_lora > 0) return false;
-     for (int k = 0; k < L.n_lora; k++) {
-         const ggml_tensor * d = L.lora[k].down, * u = L.lora[k].up;
-         // these are the shapes for which ggml takes llamafile's kernels, whose rounding is followed here
