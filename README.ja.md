@@ -37,6 +37,8 @@ upstream 列は upstream README の実測値です（Muse VM、共有 AMD EPYC 9
 
 SnapRef は `snapref_v3.safetensors` と参照画像 `docs/images/snapref_reference.png` を使用し、キャッシュヒットは保存済み解析結果を再利用します。フォークの t2i 通常/fast 時間は 3 回交互測定の平均です（ホスト負荷で変動）。ほかのフォーク値は各 1 回です。テスト素材にキャラクター LoRA ファイルがないため、キャラクター LoRA は未測定です。upstream v1.2/v1.1 および v1.5 の数値は下の upstream README から転記しました。
 
+テスト用の公式スタイル LoRA（`anima-greg-rutkowski-style`）で LoRA 対応を検証しました。diffusion テンソル 896/896 が forward モードで適用されます。テスト VPS では 512×512 4 ステップのスタイル LoRA が fast-block AMX 経路で動作し（1 ペア測定: sample 約 19.9 秒 vs generic fallback 約 34.4 秒、ホスト負荷変動あり）、反復実行と AVX twin 強制で **MSE 0**（同一 fast-block 条件で bit-identical）を確認しました。`--fast` 832×1216 4 ステップ + スタイル LoRA も正常完了しました（wall 約 25.0 秒、sample 19.2 秒、upscale 3.2 秒、Steppe upscaler と顔検出が動作）。上の表のキャラクター LoRA 行はキャラクター LoRA 資産がないため未測定のままです。スタイル LoRA の出力は LoRA なしの出力と意図的に異なります。
+
 **含まれるもの**
 
 - `webui/`: テキストエンコーダのドロップダウン、自動優先順位 `q6_K → BF16 → q4`、q8 prefetch など

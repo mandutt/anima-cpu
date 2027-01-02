@@ -119,8 +119,14 @@ VAE ~1.5%), three output-preserving changes were added on top of att32:
 Review follow-ups in the same patch: CPUID now also requires AMX-INT8
 (`EDX[25]`), per-call `arch_prctl`/tile configuration is skipped once the
 thread-local AMX state is ready, and `Q8_0` weights with LoRA now enter the
-reversed AMX base path (LoRA is added separately by `lora_down`/`lora_up`;
-output can differ slightly from the generic forward-LoRA accumulation order).
+reversed AMX base path (LoRA is added separately by `lora_down`/`lora_up`).
+Fast-block itself uses per-256 INT8 approximations, so its output differs from
+the generic `SD_FAST_BLOCK=0` path even without LoRA (512x512 4-step:
+MSE 170.9 / PSNR 25.80); with a style LoRA the difference is comparable
+(MSE 161.6 / PSNR 26.05), i.e. LoRA does not add a separate numerical
+regression. Under the same fast-block conditions LoRA output is deterministic:
+three repeated runs and forced AVX-512 twin (`SD_AMX_FORCETWIN=1`) both gave
+MSE 0 (PSNR 138.13, maxdiff 0).
 The activation decode cache now starts at the first requested
 tile instead of always decoding from tile 0. CPU affinity ordering reads
 `thread_siblings_list` so ggml workers land on distinct physical cores first
@@ -146,6 +152,27 @@ All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 two-stage configuration. Timings on the shared test VPS are noisy; representative
 single-stage samples moved from ~75-78 s to ~73-76 s, and the output
 post-processing share in the AMX profiler dropped from ~7.8% to ~3.1%.
+
+## LoRA validation
+
+The official style LoRA `anima-greg-rutkowski-style` (CircleStone Labs) was
+used as a test asset (not redistributed here). On the test VPS:
+
+- `Q8_0` DiT + style LoRA (:1), 512x512 4-step, seed 42, `-t 2`: 896/896
+  diffusion tensors applied in forward mode. Fast-block AMX LoRA path sample
+  was ~19.9 s in one paired run vs ~34.4 s for the generic fallback (host load
+  varied; not a precise ratio). Strong style change vs no-LoRA.
+- Same-condition determinism: three repeated fast-block runs and a forced
+  AVX-512 twin run (`SD_AMX_FORCETWIN=1`) all matched with MSE 0
+  (PSNR 138.13, maxdiff 0).
+- `--fast` 832x1216 4-step + style LoRA: rc=0; Steppe latent upscaler and
+  LFFD face detection (`confidence=1.000`) ran; save log `832x1216 fast`.
+  One run: wall ~25.0 s (sample 19.2 s, upscale 3.2 s); no-LoRA reference run
+  wall ~23.4 s. Output changed clearly vs no-LoRA (MSE 3403 / PSNR 12.81).
+- LoRA math matches ggml's BF16 `llamafile tinyBLAS<32>` accumulation in
+  isolation; a single `blocks.0.self_attn.q_proj` subset LoRA still differs
+  from generic by MSE ~190, the same order as fast-block's no-LoRA baseline
+  difference (MSE ~171), because of the fast-block per-256 INT8 approximation.
 
 ## Precision observations
 

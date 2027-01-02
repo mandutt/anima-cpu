@@ -56,6 +56,8 @@ upstream 열은 upstream README의 측정값입니다(Muse VM, 공유 AMD EPYC 9
 
 SnapRef는 `snapref_v3.safetensors`와 참조 이미지 `docs/images/snapref_reference.png`를 사용했으며, 캐시 히트는 저장된 분석 결과를 재사용합니다. 포크의 t2i 일반/fast 시간은 3회 교차 실행 평균이며(호스트 부하 변동), 다른 포크 수치는 각 1회입니다. 테스트 자산에 캐릭터 LoRA 파일이 없어 캐릭터 LoRA는 측정하지 못했습니다. Upstream v1.2/v1.1 및 v1.5 수치는 아래 upstream README에서 옮겼습니다.
 
+테스트용 공식 스타일 LoRA(`anima-greg-rutkowski-style`)로 LoRA 지원을 검증했습니다: diffusion 텐서 896/896개가 forward 모드로 적용됩니다. 테스트 VPS에서 512×512 4스텝 스타일 LoRA는 fast-block AMX 경로로 동작했고(한 쌍 측정: sample 약 19.9초 vs generic fallback 약 34.4초, 호스트 부하 변동 있음), 반복 실행과 AVX twin 강제에서 **MSE 0**(동일 fast-block 조건 bit-identical)을 확인했습니다. `--fast` 832×1216 4스텝 + 스타일 LoRA도 정상 완료됐습니다(wall 약 25.0초, sample 19.2초, upscale 3.2초; Steppe 업스케일러·얼굴 검출 실행). 위 표의 캐릭터 LoRA 행은 캐릭터 LoRA 자산이 없어 여전히 미측정이며, 스타일 LoRA 출력은 LoRA 없는 출력과 의도적으로 다릅니다.
+
 **포함 내용**
 
 - `webui/`: 텍스트 인코더 드롭다운, 자동 우선순위 `q6_K → BF16 → q4`, q8 prefetch 및 관련 WebUI 변경

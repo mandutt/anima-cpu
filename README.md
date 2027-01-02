@@ -56,6 +56,8 @@ Upstream columns reproduce the measurements in the upstream README (Muse VM, sha
 
 SnapRef used `snapref_v3.safetensors` with the reference image `docs/images/snapref_reference.png`; cache hits reuse the saved analysis. Fork t2i normal/fast timings are means of 3 interleaved runs (host load varies); other fork timings are one run each. Character LoRA timings were not measured because the test assets contain no character LoRA. Upstream v1.2/v1.1 and v1.5 figures are transcribed from the upstream README below.
 
+A test-issued official style LoRA (`anima-greg-rutkowski-style`) was used to validate LoRA support: 896/896 diffusion tensors were applied in forward mode. On the test VPS, 512x512 4-step style LoRA ran through the fast-block AMX path (one paired run: ~19.9 s sample vs ~34.4 s generic fallback, host load varied); repeated runs and forced AVX-512 twin gave **MSE 0** (bit-identical under the same fast-block conditions). `--fast` 832x1216 4-step with the style LoRA completed normally (wall ~25.0 s, sample 19.2 s, upscale 3.2 s; Steppe upscaler and face detection ran). The Character LoRA rows remain not measured because no character LoRA asset was available; the style-LoRA output deliberately differs from no-LoRA.
+
 **What is here**
 
 - `webui/`: text-encoder dropdown, auto priority `q6_K -> BF16 -> q4`, q8 prefetch, and related WebUI changes.
