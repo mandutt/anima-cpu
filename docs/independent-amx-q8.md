@@ -123,7 +123,10 @@ generic fallback path (the fast-block Q8 kernel does not safely handle the
 LoRA case yet). The activation decode cache now starts at the first requested
 tile instead of always decoding from tile 0. CPU affinity ordering reads
 `thread_siblings_list` so ggml workers land on distinct physical cores first
-and AMX workers use their SMT siblings.
+and AMX workers use their SMT siblings. The fast-block INT8 weight cache is also
+persisted under `~/.cache/anima-wq` (`SD_WQ_CACHE_DIR` overrides,
+`SD_WQ_NOCACHE=1` disables), keyed by model file mapping path/offset/stat and
+weight shape; cache hits mmap the saved B/DS/WX buffers read-only.
 
 All three changes were verified **MSE 0** (bit-identical) at 1024x1024 4-step,
 512x512 4-step, `--fast` 832x1216, and the 928x928 + 1024x1024 finish-4

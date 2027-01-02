@@ -1,5 +1,5 @@
 diff --git a/src/ggml-cpu/fast/dit-block.cpp b/src/ggml-cpu/fast/dit-block.cpp
-index d971fa9..2615616 100644
+index d971fa9..6349920 100644
 --- a/src/ggml-cpu/fast/dit-block.cpp
 +++ b/src/ggml-cpu/fast/dit-block.cpp
 @@ -3,6 +3,7 @@
@@ -10,7 +10,19 @@ index d971fa9..2615616 100644
  #include "threads.h"
  
  #if defined(SD_FAST_KQ) && defined(__AVX512BF16__) && defined(__F16C__) && defined(__FMA__)
-@@ -80,7 +81,7 @@ namespace {
+@@ -33,6 +34,11 @@
+ #include <thread>
+ #include <unordered_map>
+ #include <vector>
++#include <string>
++#include <algorithm>
++#include <sys/stat.h>
++#include <fcntl.h>
++#include <cerrno>
+ 
+ #if defined(__linux__)
+ static bool sd_wq_is_file_backed(const void * ptr) {
+@@ -80,7 +86,7 @@ namespace {
  
  constexpr int DH     = 128;  // values per head
  constexpr int QT     = 64;   // rows of queries, and columns of keys, that attention takes at a time (as ggml_fa_tile_config)
@@ -19,7 +31,7 @@ index d971fa9..2615616 100644
  
  static_assert(ggml_fa_tile_config::Q == QT && ggml_fa_tile_config::KV == QT, "the rounding of attention depends on the tiles");
  
-@@ -149,11 +150,65 @@ inline void pin(int cpu) {
+@@ -149,11 +155,65 @@ inline void pin(int cpu) {
      sched_setaffinity(0, sizeof s, &s);
  }
  
@@ -86,7 +98,7 @@ index d971fa9..2615616 100644
          return r;
      }();
      return v;
-@@ -169,7 +224,7 @@ inline bool avail() {
+@@ -169,7 +229,7 @@ inline bool avail() {
      static const bool ok = []() {
          unsigned a = 0, b = 0, c = 0, d = 0;
          if (!__get_cpuid_count(7, 0, &a, &b, &c, &d)) return false;
@@ -95,7 +107,177 @@ index d971fa9..2615616 100644
          unsigned lo = 0, hi = 0;
          __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0));
          const unsigned long long xcr0 = ((unsigned long long) hi << 32) | lo;
-@@ -572,19 +627,23 @@ inline const wi8 * weights(const ggml_tensor * w) {
+@@ -482,6 +542,123 @@ inline void conv_pool_start() {
+ 
+ struct wi8 { int type = 0, rows = 0, k = 0, kb = 0, kt = 0; char * b = nullptr; float * ds = nullptr; int32_t * wx = nullptr; int k64 = 0; };
+ 
++struct wq_hdr {
++    uint64_t magic = 0x314b57334d41584eULL, key = 0, off_b = 0, off_d = 0, off_w = 0, total = 0;
++    uint64_t size_b = 0, size_d = 0, size_w = 0;
++    uint32_t version = 1, type = 0, rows = 0, k = 0, kb = 0, kt = 0, k64 = 0, pad = 0;
++};
++
++inline uint64_t wq_hash(uint64_t h, const void * p, size_t n) {
++    const unsigned char * b = (const unsigned char *) p;
++    for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ULL; }
++    return h;
++}
++inline uint64_t wq_hash(uint64_t h, uint64_t v) { return wq_hash(h, &v, sizeof v); }
++inline uint64_t wq_align64(uint64_t x) { return (x + 63) & ~(uint64_t) 63; }
++
++inline bool wq_locate(const void * ptr, std::string & path, uint64_t & off, uint64_t & fsize, uint64_t & mtime) {
++#if defined(__linux__)
++    FILE * f = fopen("/proc/self/maps", "r");
++    if (!f) return false;
++    char line[2048];
++    const uintptr_t a = (uintptr_t) ptr;
++    bool found = false;
++    while (fgets(line, sizeof(line), f)) {
++        unsigned long long s = 0, e = 0, fo = 0, ino = 0;
++        char perms[8] = {}, dev[32] = {};
++        int n = 0;
++        if (sscanf(line, "%llx-%llx %7s %llx %31s %llu %n", &s, &e, perms, &fo, dev, &ino, &n) < 6) continue;
++        if (a < s || a >= e) continue;
++        char * q = line + n;
++        while (*q == ' ') q++;
++        char * nl = strchr(q, '\n');
++        if (nl) *nl = 0;
++        if (*q != '/') break;
++        struct stat st;
++        if (stat(q, &st) != 0) break;
++        path = q;
++        off = (uint64_t) fo + (uint64_t) (a - s);
++        fsize = (uint64_t) st.st_size;
++        mtime = (uint64_t) st.st_mtime;
++        found = true;
++        break;
++    }
++    fclose(f);
++    return found;
++#else
++    (void) ptr; (void) path; (void) off; (void) fsize; (void) mtime;
++    return false;
++#endif
++}
++
++inline std::string wq_cache_dir() {
++    static const std::string dir = []() {
++        const char * no = getenv("SD_WQ_NOCACHE");
++        if (no && *no && strcmp(no, "0") != 0) return std::string();
++        const char * e = getenv("SD_WQ_CACHE_DIR");
++        if (e && *e) {
++            if (!strcmp(e, "0")) return std::string();
++            return std::string(e);
++        }
++        const char * h = getenv("HOME");
++        if (!h || !*h) return std::string();
++        return std::string(h) + "/.cache/anima-wq";
++    }();
++    return dir;
++}
++
++inline void wq_mkdirs(const std::string & p) {
++    std::string cur;
++    for (size_t i = 0; i < p.size(); i++) {
++        cur.push_back(p[i]);
++        if (p[i] == '/' && cur.size() > 1) mkdir(cur.c_str(), 0755);
++    }
++    if (!p.empty()) mkdir(p.c_str(), 0755);
++}
++
++inline bool wq_pwrite_all(int fd, const void * buf, size_t n, uint64_t off) {
++    const char * p = (const char *) buf;
++    while (n) {
++        ssize_t w = pwrite(fd, p, n, (off_t) off);
++        if (w <= 0) { if (w < 0 && errno == EINTR) continue; return false; }
++        p += w; n -= (size_t) w; off += (uint64_t) w;
++    }
++    return true;
++}
++
++inline wi8 * wq_load(const std::string & file, const wq_hdr & want) {
++    int fd = open(file.c_str(), O_RDONLY);
++    if (fd < 0) return nullptr;
++    struct stat st;
++    if (fstat(fd, &st) != 0 || (uint64_t) st.st_size != want.total) { close(fd); return nullptr; }
++    void * base = mmap(nullptr, (size_t) want.total, PROT_READ, MAP_SHARED, fd, 0);
++    close(fd);
++    if (base == MAP_FAILED) return nullptr;
++    const wq_hdr * h = (const wq_hdr *) base;
++    if (h->magic != want.magic || h->version != want.version || h->key != want.key || h->type != want.type || h->rows != want.rows ||
++        h->k != want.k || h->kb != want.kb || h->kt != want.kt || h->k64 != want.k64 || h->off_b != want.off_b || h->off_d != want.off_d ||
++        h->off_w != want.off_w || h->size_b != want.size_b || h->size_d != want.size_d || h->size_w != want.size_w || h->total != want.total) {
++        munmap(base, (size_t) want.total);
++        return nullptr;
++    }
++    wi8 * o = new wi8{want.type, want.rows, want.k, want.kb, want.kt, (char *) base + h->off_b,
++                      (float *) ((char *) base + h->off_d), (int32_t *) ((char *) base + h->off_w), want.k64 ? 1 : 0};
++    return o;
++}
++
++inline void wq_save(const std::string & file, const wq_hdr & h, const char * B, const float * DS, const int32_t * WX) {
++    std::string tmp = file + ".tmp." + std::to_string((long) getpid());
++    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
++    if (fd < 0) return;
++    bool ok = wq_pwrite_all(fd, &h, sizeof h, 0) && ftruncate(fd, (off_t) h.total) == 0 &&
++              wq_pwrite_all(fd, B, (size_t) h.size_b, h.off_b) &&
++              wq_pwrite_all(fd, DS, (size_t) h.size_d, h.off_d) &&
++              wq_pwrite_all(fd, WX, (size_t) h.size_w, h.off_w);
++    close(fd);
++    if (ok) rename(tmp.c_str(), file.c_str());
++    else unlink(tmp.c_str());
++}
++
+ inline std::mutex & wmu() { static std::mutex m; return m; }
+ inline std::unordered_map<const void *, wi8 *> & wmap() { static std::unordered_map<const void *, wi8 *> m; return m; }
+ 
+@@ -502,6 +679,37 @@ inline const wi8 * weights(const ggml_tensor * w) {
+     if (!mb) return nullptr;
+     const bool k64 = getenv("SD_WQ_K64") != nullptr;
+     const int nsc = k64 ? kt : kb;
++    const uint64_t Bsz = (uint64_t) (rows / 16) * kt * 1024;
++    const uint64_t Dsz = (uint64_t) (rows / 16) * nsc * 16 * sizeof(float);
++    const uint64_t Wsz = (uint64_t) rows * nsc * sizeof(int32_t);
++    wq_hdr wh;
++    wh.type = (uint32_t) type; wh.rows = (uint32_t) rows; wh.k = (uint32_t) k; wh.kb = (uint32_t) kb; wh.kt = (uint32_t) kt; wh.k64 = k64 ? 1 : 0;
++    wh.size_b = Bsz; wh.size_d = Dsz; wh.size_w = Wsz;
++    wh.off_b = wq_align64(sizeof(wq_hdr)); wh.off_d = wq_align64(wh.off_b + Bsz); wh.off_w = wq_align64(wh.off_d + Dsz);
++    wh.total = wq_align64(wh.off_w + Wsz);
++    std::string wq_path;
++    bool wq_have = false;
++    {
++        const std::string dir = wq_cache_dir();
++        std::string wpath; uint64_t woff = 0, wfsize = 0, wmtime = 0;
++        if (!dir.empty() && wq_locate(w->data, wpath, woff, wfsize, wmtime)) {
++            uint64_t h = 1469598103934665603ULL;
++            h = wq_hash(h, wpath.data(), wpath.size());
++            h = wq_hash(h, woff); h = wq_hash(h, wfsize); h = wq_hash(h, wmtime);
++            h = wq_hash(h, (uint64_t) type); h = wq_hash(h, (uint64_t) rows); h = wq_hash(h, (uint64_t) k);
++            h = wq_hash(h, (uint64_t) kb); h = wq_hash(h, (uint64_t) kt); h = wq_hash(h, (uint64_t) (k64 ? 1 : 0));
++            wh.key = h;
++            char name[96];
++            snprintf(name, sizeof name, "%016llx.wqc", (unsigned long long) h);
++            wq_path = dir + "/" + name;
++            wq_have = true;
++            if (wi8 * c = wq_load(wq_path, wh)) {
++                add_atomic(stats().conv_ms, 0.0);
++                mp.emplace(w->data, c);
++                return c;
++            }
++        }
++    }
+     void * md = alloc_huge((size_t) (rows / 16) * nsc * 16 * sizeof(float));
+     if (!md) return nullptr;
+     char * B = (char *) mb;
+@@ -555,6 +763,7 @@ inline const wi8 * weights(const ggml_tensor * w) {
+     }
+     auto * o = new wi8{type, rows, k, kb, kt, B, DS, WX, k64 ? 1 : 0};
+     mp.emplace(w->data, o);
++    if (wq_have) { wq_mkdirs(wq_cache_dir()); wq_save(wq_path, wh, B, DS, WX); }
+ #if defined(__linux__)
+     {
+         const char * po = getenv("SD_WQ_PAGEOUT");
+@@ -572,19 +781,23 @@ inline const wi8 * weights(const ggml_tensor * w) {
      return o;
  }
  
@@ -122,7 +304,7 @@ index d971fa9..2615616 100644
      if (tile >= c.done) {
          if (c.buf.size() < (size_t) (tile + 1) * per_tile) c.buf.resize((size_t) (tile + 1) * per_tile);
          const __m512i x80 = _mm512_set1_epi8((char) 0x80);
-@@ -616,8 +675,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
+@@ -616,8 +829,10 @@ inline const int8_t * decode(const act_sb * act, int nb, int tile, int half_tile
  
  inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -135,7 +317,7 @@ index d971fa9..2615616 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -789,8 +850,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
+@@ -789,8 +1004,10 @@ inline void multiply(const wi8 & W, int64_t r0, int n, const act_sb * act, int n
  
  inline void multiply64(const wi8 & W, int64_t r0, int n, const act_sb * act, int nb, int t0, int t1, int half_tile, float * F, int f_rows) {
      const double t0ms = now_ms();
@@ -148,7 +330,7 @@ index d971fa9..2615616 100644
      static const bool nos = getenv("SD_AMX_NOSCALE") != nullptr;
      static const bool nod = getenv("SD_AMX_NODP") != nullptr;
      const int kt = nb * 4;
-@@ -2183,8 +2246,8 @@ struct plan {
+@@ -2183,8 +2400,8 @@ struct plan {
          const int64_t         r0 = step * O_ROWS;
          const int             n  = (int) std::min<int64_t>(O_ROWS, D - r0);
          const float *         g  = (const float *) a.gate->data + r0;
@@ -159,7 +341,7 @@ index d971fa9..2615616 100644
          {
  #ifdef SD_DIT_AMX
                  amxd::pscope _m(amxd::prof().m_out);
-@@ -2197,17 +2260,15 @@ struct plan {
+@@ -2197,17 +2414,15 @@ struct plan {
                  if (c0 >= N) break;
                  float * f = F + (size_t) (t - t0) * O_ROWS * NC + 16 * z;
                  lora_up_add(L, d_out, t, z, r0, n, f);
@@ -185,7 +367,7 @@ index d971fa9..2615616 100644
                      }
                  }
              }
-@@ -2333,6 +2394,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
+@@ -2333,6 +2548,8 @@ bool linear_ok(const sd_dit_linear & L, int64_t in, int64_t out) {
          in % QK_K || w->nb[0] != ggml_type_size(w->type)) {
          return false;
      }
